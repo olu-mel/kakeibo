@@ -99,6 +99,7 @@ svg{width:20px;height:20px;flex:none}
 .grip svg{display:block;margin:auto}
 .cat+.cat{border-top:1px solid var(--line)}.cat .kids .cat{border-top:1px solid var(--line)}
 .cat .item{gap:8px}.cat .item .ico{margin-right:4px}
+.compact .kids{display:none}.compact .item{min-height:46px;padding-block:1px}.compact .ico{width:30px;height:30px}
 .drag{position:relative;z-index:3;background:var(--card);box-shadow:0 6px 20px #0004;border-radius:10px;opacity:.96}
 /* 「記録する」はメニューのすぐ上に固定。キーボードが出ている間は隠す */
 :root{--base:calc(env(safe-area-inset-bottom) + 58px)}
@@ -614,14 +615,24 @@ function startDrag(e,c){
   if (S.drag || e.button>0) return;
   e.preventDefault();
   const el=e.currentTarget.closest(".cat"), id=e.pointerId; let y=e.clientY, shift=0, raf, moved=false;
-  const grab=y-el.getBoundingClientRect().top;
-  S.drag=true; el.classList.add("drag");
+  let grab=y-el.getBoundingClientRect().top;
+  const list=el.parentElement, big=!c.parentId;
+  S.drag=true;
+  /* 親カテゴリのときは内訳をたたむ。つかんだ行が指の下から逃げないように位置を合わせる */
+  if (big) {
+    app.style.minHeight=app.offsetHeight+"px"; list.classList.add("compact");
+    const off=()=>{ const q=el.getBoundingClientRect(); return y-(q.top+q.height/2); };
+    scrollBy(0,-off()); const rest=off(); if (rest>0) list.before(h("div",{style:`height:${rest}px`}));
+    grab=el.offsetHeight/2;
+  }
+  el.classList.add("drag");
+  const flash=x=>x.animate?.([{background:"var(--soft)"},{background:"transparent"}],280);
   const place=()=>{
     for (let i=0;i<200;i++){
       const base=el.getBoundingClientRect().top-shift, top=y-grab, bottom=top+el.offsetHeight, p=el.previousElementSibling, n=el.nextElementSibling;
       const mid=x=>{const q=x.getBoundingClientRect();return q.top+q.height/2;};
-      if (n && bottom>mid(n)) { el.before(n); moved=true; }
-      else if (p && top<mid(p)) { el.after(p); moved=true; }
+      if (n && bottom>mid(n)) { el.before(n); moved=true; flash(n); }
+      else if (p && top<mid(p)) { el.after(p); moved=true; flash(p); }
       else { shift=top-base; el.style.transform=`translateY(${shift}px)`; return; }
     }
   };
@@ -630,9 +641,11 @@ function startDrag(e,c){
   const end=x=>{
     if (x.pointerId!==id) return;
     cancelAnimationFrame(raf); removeEventListener("pointermove",move); removeEventListener("pointerup",end); removeEventListener("pointercancel",end);
-    S.drag=false;
+    const at=el.getBoundingClientRect().top; S.drag=false;
     if (moved && x.type==="pointerup") saveOrder([...el.parentElement.children].map(k=>k.dataset.cat));
+    app.style.minHeight="";
     render();
+    if (big) { const row=app.querySelector(`[data-cat="${c.id}"]`); if (row) scrollBy(0,row.getBoundingClientRect().top-at); }
   };
   addEventListener("pointermove",move); addEventListener("pointerup",end); addEventListener("pointercancel",end);
   raf=requestAnimationFrame(tick);
