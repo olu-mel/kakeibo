@@ -118,6 +118,9 @@ body.form:not(.kb) #toast{bottom:calc(var(--base) + 66px)}
 #menu button{display:flex;align-items:center;justify-content:flex-start;gap:14px;width:100%;min-height:44px;padding:0 24px;text-align:left;font-size:16px}
 #menu button:active{background:var(--soft)}#menu button:focus-visible{outline-offset:-3px}
 #menu .del{color:var(--out)}#menu p{margin:4px 24px 6px;font-size:12px;color:var(--sub)}
+.card.done{background:var(--soft);border:1px solid color-mix(in srgb,var(--main) 35%,transparent)}.card.done svg{width:28px;height:28px;color:var(--main)}
+.tag{background:var(--line)}.tag.done{background:var(--main);color:var(--on)}
+.mini.undo{color:var(--sub);margin-right:-8px}
 .empty{text-align:center;color:var(--sub);padding:32px 12px}
 .child{padding-left:34px}
 .err{color:var(--out);font-size:14px}
@@ -221,6 +224,8 @@ const ICONS = {"utensils":["食事","<path d=\"M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 
 "_menu":["","<line x1=\"4\" x2=\"20\" y1=\"12\" y2=\"12\"/><line x1=\"4\" x2=\"20\" y1=\"6\" y2=\"6\"/><line x1=\"4\" x2=\"20\" y1=\"18\" y2=\"18\"/>"],
 "_more":["","<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/>"],
 "_trash":["","<path d=\"M3 6h18\"/><path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\"/><path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\"/><line x1=\"10\" x2=\"10\" y1=\"11\" y2=\"17\"/><line x1=\"14\" x2=\"14\" y1=\"11\" y2=\"17\"/>"],
+"_check":["","<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m9 12 2 2 4-4\"/>"],
+"_x":["","<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>"],
 "_plus":["","<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>"]};
 /* 最初の版で保存した絵文字は、対応する線のアイコンで表示する */
 const EMOJI = {"🍚":"utensils","🧻":"spray","🏠":"house","💡":"bulb","📱":"phone","🚃":"train","💊":"pill","👕":"shirt","🎁":"gift","📦":"package","💴":"wallet","🎉":"party","🪙":"coins"};
@@ -377,7 +382,7 @@ function viewInput(){
     if (!(n>0)) { toast("金額を1円以上の数字で入れてください"); amount.focus(); return; }
     if (!f.date) { toast("日付を選んでください"); return; }
     if (!S.cats[f.cat]) { toast("カテゴリを選んでください"); return; }
-    const d={type:f.type,amount:n,date:f.date,month:f.date.slice(0,7),categoryId:f.cat,payer:f.payer,split:f.type==="expense"&&f.split,shop:f.shop.trim(),memo:f.memo.trim(),updatedBy:S.uid,updated:Date.now()};
+    const d={type:f.type,amount:n,date:f.date,month:f.date.slice(0,7),categoryId:f.cat,payer:f.payer,split:f.type==="expense"&&f.split,shop:f.type==="expense"?f.shop.trim():"",memo:f.memo.trim(),updatedBy:S.uid,updated:Date.now()};
     const back=()=>{ if (S.fcat && topOf(d)!==S.fcat) S.fcat=null; leave(f.back?d.date:null); };
     if (f.id) { save(F.updateDoc(ref("transactions",f.id),d)); back(); toast("変更しました"); return; }
     else { save(F.setDoc(F.doc(col("transactions")),{...d,deleted:false,parts:{},created:Date.now(),createdBy:S.uid}));
@@ -396,7 +401,7 @@ function viewInput(){
       h("div",{class:"card"},
         h("div",{class:"block"},h("span",{class:"lab"},f.type==="expense"?"支払った人":"受け取った人"),seg("支払った人",people,f.payer,v=>{f.payer=v;redraw();})),
         f.type==="expense"&&h("div",{class:"block"},h("span",{class:"lab"},"折半"),seg("折半",[[true,"する"],[false,"しない"]],f.split,v=>{f.split=v;redraw();})),
-        inp("memo","メモ","text",{maxlength:200}), inp("shop","お店","text",{maxlength:60})),
+        inp("memo","メモ","text",{maxlength:200}), f.type==="expense"&&inp("shop","お店","text",{maxlength:60})),
       h("div",{class:"fix"},h("button",{class:"btn",type:"submit"},f.id?"変更を保存":"記録する")),
       (f.id||f.back)&&h("button",{class:"btn plain",type:"button",onclick:()=>leave(f.back)},"やめる"),
       f.id&&locked()&&h("p",{class:"sub",style:"text-align:center"},"精算済みのため削除できません。削除するには、先に「精算」の記録から取り消してください。"),
@@ -415,7 +420,9 @@ function leave(day){
   if (day && day.slice(0,7)!==S.month) { S.month=day.slice(0,7); S.picked.clear(); watchMonth(); }
   render(); scrollTo(0,0);
 }
-const edit = t => { S.form={back:S.day,id:t.id,type:t.type,amount:String(t.amount),date:t.date,cat:S.cats[t.categoryId]?t.categoryId:OTHER[t.type],payer:t.payer,split:t.type==="expense"?!!t.split:true,shop:t.shop||"",memo:t.memo||""}; S.tab="input"; S.day=null; render(true); scrollTo(0,0); };
+const edit = t => { S.form={back:S.day,id:t.id,type:t.type,amount:String(t.amount),date:t.date,cat:S.cats[t.categoryId]?t.categoryId:OTHER[t.type],payer:t.payer,split:t.type==="expense"?!!t.split:true,shop:t.type==="expense"?t.shop||"":"",
+  /* 収入にはお店の欄がないので、以前に入れた分はメモに移して残す */
+  memo:(t.type==="income"?[t.memo,t.shop].filter(Boolean).join(" "):t.memo)||""}; S.tab="input"; S.day=null; render(true); scrollTo(0,0); };
 
 /* ---------- 完全な削除 ----------
    「元に戻す」が押されなかった明細をデータベースから消す。
@@ -448,7 +455,7 @@ function status(t){
 function txText(t){
   const c=catInfo(t.categoryId,t.type), st=status(t), extra=[nameOf(t.payer),t.shop,t.memo].filter(Boolean).join("・");
   return [icon(c),h("span",{class:"grow"},h("span",{class:"t",style:"display:block"},c.name),h("span",{class:"sub t",style:"display:block"},extra)),
-    h("span",{style:"text-align:right"},h("b",{class:"num "+(t.type==="income"?"in":"")},(t.type==="income"?"+":"")+yen(t.amount)),st&&h("span",{style:"display:block"},h("span",{class:"tag"},st)))];
+    h("span",{style:"text-align:right"},h("b",{class:"num "+(t.type==="income"?"in":"")},(t.type==="income"?"+":"")+yen(t.amount)),st&&h("span",{style:"display:block"},h("span",{class:"tag"+(st==="精算済み"?" done":"")},st)))];
 }
 const topOf = t => { const c=S.cats[t.categoryId]; return c ? c.parentId||c.id : OTHER[t.type]; };
 const visible = () => S.txs.filter(t=>!t.deleted && (!S.fcat || topOf(t)===S.fcat));
@@ -517,7 +524,7 @@ function byCategory(){
     list.map(([id,v])=>{const c=catInfo(id,"expense"), pc=v/all*100;return h("div",{class:"item"},icon(c),
       h("span",{class:"grow"},h("span",{class:"row between"},h("span",{class:"t"},c.name),h("b",{class:"num"},yen(v))),
         h("span",{class:"row"},h("span",{class:"meter grow","aria-hidden":"true"},h("i",{style:`width:${pc}%;background:${okColor(c.color)}`})),h("span",{class:"sub num pct"},pc<1?"1%未満":Math.round(pc)+"%"))));}),
-    h("div",{class:"item"},h("span",{class:"grow"},"合計(折半しない分も含む)"),h("b",{class:"num"},yen(all))))];
+    h("div",{class:"item"},h("span",{class:"grow"},"合計"),h("b",{class:"num"},yen(all))))];
 }
 function viewSettle(){
   const [a,b]=pair();
@@ -531,8 +538,8 @@ function viewSettle(){
   const line=x=>x.amount?`${nameOf(x.from)}さんが${nameOf(x.to)}さんに ${yen(x.amount)} 返す`:"お金のやり取りなし";
   const hist=S.sets.filter(s=>!s.cancelled);
   return [monthNav(),
-    h("div",{class:"card"},
-      !S.txReady?h("p",{},"読み込み中…"):!open.length?h("div",{},h("b",{style:"font-size:19px"},shared.length?"この月は精算済みです":"折半する明細はまだありません")):
+    h("div",{class:"card"+(S.txReady&&!open.length&&shared.length?" done":""),id:"result"},
+      !S.txReady?h("p",{},"読み込み中…"):!open.length?h("div",{class:"row"},shared.length>0&&svg("_check"),h("b",{style:"font-size:19px"},shared.length?"この月は精算済みです":"折半する明細はまだありません")):
       d.amount?h("div",{},h("div",{},`${nameOf(d.from)}さんが${nameOf(d.to)}さんに`),h("div",{class:"big num"},yen(d.amount)),h("div",{},"返す")):h("b",{style:"font-size:19px"},"貸し借りなしです"),
       open.length>0&&(canMonth?h("button",{class:"btn",id:"settle-month",onclick:()=>ask(`${monthLabel(S.month)}をまとめて精算`,`未精算の${open.length}件を精算済みにします。${line(d)}。`,"精算済みにする",()=>settle(open,"month",d))},`${+S.month.slice(5)}月をまとめて精算`)
         :h("p",{class:"sub",style:"margin:10px 0 0"},`受け取る側の${nameOf(d.to)}さんが精算済みにできます。`))),
@@ -547,7 +554,7 @@ function viewSettle(){
       any&&h("button",{class:"btn ghost",id:"settle-pick",disabled:!pick.length,onclick:()=>ask(`選んだ${pick.length}件を精算`,line(pd)+"。","精算済みにする",()=>settle(pick,"items",pd))},pick.length?`選んだ${pick.length}件を精算(${yen(pd.amount)})`:"明細を選んでください")],
     hist.length>0&&[h("h2",{},"精算の記録"),h("div",{class:"list"},hist.map(s=>h("div",{class:"item"},
       h("span",{class:"grow"},h("span",{style:"display:block"},line(s).replace("返す","返した")),h("span",{class:"sub"},`${dayLabel(s.date)}・${s.kind==="month"?"月まとめて":"個別"}・${s.txIds.length}件`)),
-      h("button",{class:"mini",style:"width:auto;padding:0 8px",onclick:()=>ask("この精算を取り消す",`${s.txIds.length}件が未精算に戻ります。`,"取り消す",()=>cancel(s),true)},"取り消し"))))]];
+      h("button",{class:"mini undo","aria-label":"この精算を取り消す",onclick:()=>ask("この精算を取り消す",`${s.txIds.length}件が未精算に戻ります。`,"取り消す",()=>cancel(s),true)},svg("_x")))))]];
 }
 async function online(fn){
   if (busy) return;
@@ -683,7 +690,12 @@ function startDrag(e,c){
 const menu=$("#menu");
 menu.addEventListener("click",e=>{ if(e.target===menu) menu.close(); });
 menu.addEventListener("close",()=>menu.replaceChildren());
-menu.addEventListener("touchmove",e=>e.preventDefault(),{passive:false}); /* 開いている間は後ろを動かさない */
+/* スクロールしたら閉じる。開く直前のスクロールの余韻や指のわずかなブレでは閉じない */
+let menuY=0, touchY=0;
+menu.addEventListener("touchstart",e=>{ touchY=e.touches[0].clientY; },{passive:true});
+menu.addEventListener("touchmove",e=>{ if(Math.abs(e.touches[0].clientY-touchY)>8) menu.close(); },{passive:true});
+menu.addEventListener("wheel",()=>menu.close(),{passive:true});
+addEventListener("scroll",()=>{ if(menu.open && Math.abs(scrollY-menuY)>8) menu.close(); },{passive:true});
 function catMenu(c,at){
   const row=(k,l,fn,more={})=>h("button",{...more,onclick:()=>{menu.close();fn();}},svg(k),l);
   menu.setAttribute("aria-label",c.name+"のメニュー項目");
@@ -691,7 +703,7 @@ function catMenu(c,at){
   if (!c.parentId) menu.append(row("_plus","内訳を追加",()=>editCat(null,c.id)));
   menu.append(row("_trash","削除",()=>removeCat(c),{class:"del",disabled:isOther(c.id)}));
   if (isOther(c.id)) menu.append(h("p",{},"消したカテゴリの明細が入る場所なので、削除できません。"));
-  const q=at.getBoundingClientRect(); menu.showModal();
+  const q=at.getBoundingClientRect(); menuY=scrollY; menu.showModal();
   const H=menu.offsetHeight, W=menu.offsetWidth, floor=$("#nav").getBoundingClientRect().top-8;
   menu.style.left=Math.max(8,Math.min(q.right-W,innerWidth-W-8))+"px";
   menu.style.top=(q.bottom+H<=floor ? q.bottom : Math.max(8,q.top-H))+"px";
