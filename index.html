@@ -404,7 +404,7 @@ function viewInput(){
         inp("memo","メモ","text",{maxlength:200}), f.type==="expense"&&inp("shop","お店","text",{maxlength:60})),
       h("div",{class:"fix"},h("button",{class:"btn",type:"submit"},f.id?"変更を保存":"記録する")),
       (f.id||f.back)&&h("button",{class:"btn plain",type:"button",onclick:()=>leave(f.back)},"やめる"),
-      f.id&&locked()&&h("p",{class:"sub",style:"text-align:center"},"精算済みのため削除できません。削除するには、先に「精算」の記録から取り消してください。"),
+      f.id&&locked()&&h("p",{class:"sub",style:"text-align:center"},"精算済みのため削除できません。削除するには、先にお金を受け取った側が「精算」の記録から取り消してください。"),
       f.id&&!locked()&&h("button",{class:"btn danger",type:"button",onclick:()=>{
         if (locked()) { toast("相手が精算したため、削除できません"); redraw(); return; }
         const id=f.id;
@@ -554,7 +554,7 @@ function viewSettle(){
       any&&h("button",{class:"btn ghost",id:"settle-pick",disabled:!pick.length,onclick:()=>ask(`選んだ${pick.length}件を精算`,line(pd)+"。","精算済みにする",()=>settle(pick,"items",pd))},pick.length?`選んだ${pick.length}件を精算(${yen(pd.amount)})`:"明細を選んでください")],
     hist.length>0&&[h("h2",{},"精算の記録"),h("div",{class:"list"},hist.map(s=>h("div",{class:"item"},
       h("span",{class:"grow"},h("span",{style:"display:block"},line(s).replace("返す","返した")),h("span",{class:"sub"},`${dayLabel(s.date)}・${s.kind==="month"?"月まとめて":"個別"}・${s.txIds.length}件`)),
-      h("button",{class:"mini undo","aria-label":"この精算を取り消す",onclick:()=>ask("この精算を取り消す",`${s.txIds.length}件が未精算に戻ります。`,"取り消す",()=>cancel(s),true)},svg("_x")))))]];
+      canUndo(s)&&h("button",{class:"mini undo","aria-label":"この精算を取り消す",onclick:()=>ask("この精算を取り消す",`${s.txIds.length}件が未精算に戻ります。`,"取り消す",()=>cancel(s),true)},svg("_x")))))]];
 }
 async function online(fn){
   if (busy) return;
@@ -576,7 +576,10 @@ const settle=(list,kind,shown)=>online(async()=>{
   });
   S.picked.clear(); toast("精算済みにしました");
 });
+/* 取り消せるのは、お金を受け取った側だけ(0円の精算はどちらでも) */
+const canUndo=s=>!s.amount||s.to===S.uid;
 const cancel=s=>online(async()=>{
+  if (!canUndo(s)) { toast("取り消せるのは、受け取った側だけです。"); return; }
   await F.runTransaction(db,async tr=>{
     const now=await tr.get(ref("settlements",s.id));
     if (!now.exists()||now.data().cancelled) return;
