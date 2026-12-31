@@ -12,8 +12,8 @@
 <link rel="icon" href="icon.png">
 <title>家計簿</title>
 <style>
-:root{--bg:#f3f5f4;--card:#fff;--ink:#1c2523;--sub:#5f6d69;--line:#dde3e1;--main:#0f6b5c;--on:#fff;--soft:#dcefea;--out:#b3402f;--in:#17697f}
-@media(prefers-color-scheme:dark){:root{--bg:#121716;--card:#1d2422;--ink:#e9efed;--sub:#a0aeaa;--line:#33403c;--main:#6cc9b5;--on:#0b231e;--soft:#23423b;--out:#f0917f;--in:#7cc7de}}
+:root{--bg:#f3f5f4;--card:#fff;--ink:#1c2523;--sub:#5f6d69;--line:#dde3e1;--main:#0f6b5c;--on:#fff;--soft:#dcefea;--out:#b3402f;--in:#3f9b35;--sat:#17697f}
+@media(prefers-color-scheme:dark){:root{--bg:#121716;--card:#1d2422;--ink:#e9efed;--sub:#a0aeaa;--line:#33403c;--main:#6cc9b5;--on:#0b231e;--soft:#23423b;--out:#f0917f;--in:#82d176;--sat:#7cc7de}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%}
@@ -85,7 +85,7 @@ svg{width:20px;height:20px;flex:none}
 .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;margin:0 -16px 12px;background:var(--bg)}
 .cal>*{background:var(--card)}
 .cal .w{background:var(--bg);text-align:center;font-size:12px;padding:5px 0;color:var(--sub)}
-.cal .w.sun{color:var(--out)}.cal .w.sat{color:var(--in)}.cal .none{background:var(--bg)}
+.cal .w.sun{color:var(--out)}.cal .w.sat{color:var(--sat)}.cal .none{background:var(--bg)}
 .cal button{min-height:70px;padding:5px 3px;display:flex;flex-direction:column;align-items:center;min-width:0}
 .cal button i{font-style:normal;font-size:14px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:var(--sub);margin-bottom:2px}
 .cal button.today i{background:var(--main);color:var(--on)}
@@ -124,6 +124,12 @@ body.form:not(.kb) #toast{bottom:calc(var(--base) + 66px)}
 .scope{display:flex;margin:-12px -16px 14px;background:var(--card);border-bottom:1px solid var(--line)}
 .scope button{flex:1;min-height:48px;font-weight:600;color:var(--sub);border-bottom:3px solid transparent}
 .scope button[aria-pressed=true]{color:var(--main);border-bottom-color:var(--main)}
+.find{width:48px;min-height:48px;border-radius:11px;background:var(--card);color:var(--main);display:grid;place-items:center;flex:none}
+.tools .seg{min-width:0}
+@media(max-width:350px){.tools{gap:6px}.tools .filter{padding:0 9px;font-size:14px}.tools .find{width:44px}.tools .seg button{font-size:11px}}
+.sbar{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+.sbar form{flex:1;min-width:0}.sbar input{width:100%;min-height:48px;border:1px solid var(--line);border-radius:11px;background:var(--card);padding:8px 14px;-webkit-appearance:none;appearance:none}
+.sbar button{min-height:48px;color:var(--main);font-weight:600;white-space:nowrap}
 .empty{text-align:center;color:var(--sub);padding:32px 12px}
 .child{padding-left:34px}
 .err{color:var(--out);font-size:14px}
@@ -171,10 +177,11 @@ const ICONS = {"utensils":["食事","<path d=\"M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 
 "cart":["買い物カート","<circle cx=\"8\" cy=\"21\" r=\"1\"/><circle cx=\"19\" cy=\"21\" r=\"1\"/><path d=\"M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12\"/>"],
 "basket":["買い物かご","<path d=\"m15 11-1 9\"/><path d=\"m19 11-4-7\"/><path d=\"M2 11h20\"/><path d=\"m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4\"/><path d=\"M4.5 15.5h15\"/><path d=\"m5 11 4-7\"/><path d=\"m9 11 1 9\"/>"],
 "coffee":["カフェ","<path d=\"M10 2v2\"/><path d=\"M14 2v2\"/><path d=\"M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1\"/><path d=\"M6 2v2\"/>"],
-"beer":["お酒","<path d=\"M17 11h1a3 3 0 0 1 0 6h-1\"/><path d=\"M9 12v6\"/><path d=\"M13 12v6\"/><path d=\"M14 7.5c-1 0-1.44.5-3 .5s-2-.5-3-.5-1.72.5-2.5.5a2.5 2.5 0 0 1 0-5c.78 0 1.57.5 2.5.5S9.44 2 11 2s2 1.5 3 1.5 1.72-.5 2.5-.5a2.5 2.5 0 0 1 0 5c-.78 0-1.5-.5-2.5-.5Z\"/><path d=\"M5 8v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8\"/>"],
+"beer":["お酒・飲み会","<path d=\"M17 11h1a3 3 0 0 1 0 6h-1\"/><path d=\"M9 12v6\"/><path d=\"M13 12v6\"/><path d=\"M14 7.5c-1 0-1.44.5-3 .5s-2-.5-3-.5-1.72.5-2.5.5a2.5 2.5 0 0 1 0-5c.78 0 1.57.5 2.5.5S9.44 2 11 2s2 1.5 3 1.5 1.72-.5 2.5-.5a2.5 2.5 0 0 1 0 5c-.78 0-1.5-.5-2.5-.5Z\"/><path d=\"M5 8v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8\"/>"],
 "cake":["ケーキ","<path d=\"M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8\"/><path d=\"M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1\"/><path d=\"M2 21h20\"/><path d=\"M7 8v3\"/><path d=\"M12 8v3\"/><path d=\"M17 8v3\"/><path d=\"M7 4h.01\"/><path d=\"M12 4h.01\"/><path d=\"M17 4h.01\"/>"],
 "paper":["トイレットペーパー","<path d=\"M3 10a3 7 0 1 0 6 0a3 7 0 1 0 -6 0\"/><path d=\"M21 10c0 -3.866 -1.343 -7 -3 -7\"/><path d=\"M6 3h12\"/><path d=\"M21 10v10l-3 -1l-3 2l-3 -3l-3 2v-10\"/><path d=\"M6 10h.01\"/>"],
 "spray":["日用品","<path d=\"M3 3h.01\"/><path d=\"M7 5h.01\"/><path d=\"M11 7h.01\"/><path d=\"M3 7h.01\"/><path d=\"M7 9h.01\"/><path d=\"M3 11h.01\"/><rect width=\"4\" height=\"4\" x=\"15\" y=\"5\"/><path d=\"m19 9 2 2v10c0 .6-.4 1-1 1h-6c-.6 0-1-.4-1-1V11l2-2\"/><path d=\"m13 14 8-2\"/><path d=\"m13 19 8-2\"/>"],
+"washer":["洗濯・クリーニング","<path d=\"M3 6h3\"/><path d=\"M17 6h.01\"/><rect width=\"18\" height=\"20\" x=\"3\" y=\"2\" rx=\"2\"/><circle cx=\"12\" cy=\"13\" r=\"5\"/><path d=\"M12 18a2.5 2.5 0 0 0 0-5 2.5 2.5 0 0 1 0-5\"/>"],
 "house":["家","<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>"],
 "sofa":["家具","<path d=\"M20 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v3\"/><path d=\"M2 16a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0z\"/><path d=\"M4 18v2\"/><path d=\"M20 18v2\"/><path d=\"M12 4v9\"/>"],
 "wrench":["修理","<path d=\"M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z\"/>"],
@@ -189,11 +196,14 @@ const ICONS = {"utensils":["食事","<path d=\"M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 
 "bus":["バス","<path d=\"M8 6v6\"/><path d=\"M15 6v6\"/><path d=\"M2 12h19.6\"/><path d=\"M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3\"/><circle cx=\"7\" cy=\"18\" r=\"2\"/><path d=\"M9 18h5\"/><circle cx=\"16\" cy=\"18\" r=\"2\"/>"],
 "car":["車","<path d=\"M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2\"/><circle cx=\"7\" cy=\"17\" r=\"2\"/><path d=\"M9 17h6\"/><circle cx=\"17\" cy=\"17\" r=\"2\"/>"],
 "parking":["駐車場","<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 17V7h4a3 3 0 0 1 0 6H9\"/>"],
+"taxi":["タクシー","<path d=\"M10 2h4\"/><path d=\"m21 8-2 2-1.5-3.7A2 2 0 0 0 15.646 5H8.4a2 2 0 0 0-1.903 1.257L5 10 3 8\"/><path d=\"M7 14h.01\"/><path d=\"M17 14h.01\"/><rect width=\"18\" height=\"8\" x=\"3\" y=\"10\" rx=\"2\"/><path d=\"M5 18v2\"/><path d=\"M19 18v2\"/>"],
+"route":["高速道路","<circle cx=\"6\" cy=\"19\" r=\"3\"/><path d=\"M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15\"/><circle cx=\"18\" cy=\"5\" r=\"3\"/>"],
+"license":["免許証","<path d=\"M16 10h2\"/><path d=\"M16 14h2\"/><path d=\"M6.17 15a3 3 0 0 1 5.66 0\"/><circle cx=\"9\" cy=\"11\" r=\"2\"/><rect x=\"2\" y=\"5\" width=\"20\" height=\"14\" rx=\"2\"/>"],
 "fuel":["ガソリン","<line x1=\"3\" x2=\"15\" y1=\"22\" y2=\"22\"/><line x1=\"4\" x2=\"14\" y1=\"9\" y2=\"9\"/><path d=\"M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18\"/><path d=\"M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 2 2a2 2 0 0 0 2-2V9.83a2 2 0 0 0-.59-1.42L18 5\"/>"],
 "plane":["旅行","<path d=\"M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z\"/>"],
 "pill":["薬","<path d=\"m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z\"/><path d=\"m8.5 8.5 7 7\"/>"],
 "hospital":["病院","<path d=\"M12 6v4\"/><path d=\"M14 14h-4\"/><path d=\"M14 18h-4\"/><path d=\"M14 8h-4\"/><path d=\"M18 12h2a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h2\"/><path d=\"M18 22V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v18\"/>"],
-"steth":["聴診器","<path d=\"M11 2v2\"/><path d=\"M5 2v2\"/><path d=\"M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1\"/><path d=\"M8 15a6 6 0 0 0 12 0v-3\"/><circle cx=\"20\" cy=\"10\" r=\"2\"/>"],
+"steth":["診察・病院","<path d=\"M11 2v2\"/><path d=\"M5 2v2\"/><path d=\"M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1\"/><path d=\"M8 15a6 6 0 0 0 12 0v-3\"/><circle cx=\"20\" cy=\"10\" r=\"2\"/>"],
 "heart":["ハート","<path d=\"M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z\"/>"],
 "dumbbell":["運動","<path d=\"M14.4 14.4 9.6 9.6\"/><path d=\"M18.657 21.485a2 2 0 1 1-2.829-2.828l-1.767 1.768a2 2 0 1 1-2.829-2.829l6.364-6.364a2 2 0 1 1 2.829 2.829l-1.768 1.767a2 2 0 1 1 2.828 2.829z\"/><path d=\"m21.5 21.5-1.4-1.4\"/><path d=\"M3.9 3.9 2.5 2.5\"/><path d=\"M6.404 12.768a2 2 0 1 1-2.829-2.829l1.768-1.767a2 2 0 1 1-2.828-2.829l2.828-2.828a2 2 0 1 1 2.829 2.828l1.767-1.768a2 2 0 1 1 2.829 2.829z\"/>"],
 "shirt":["服","<path d=\"M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z\"/>"],
@@ -203,6 +213,8 @@ const ICONS = {"utensils":["食事","<path d=\"M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 
 "gift":["プレゼント","<rect x=\"3\" y=\"8\" width=\"18\" height=\"4\" rx=\"1\"/><path d=\"M12 8v13\"/><path d=\"M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7\"/><path d=\"M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5\"/>"],
 "ticket":["チケット","<path d=\"M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z\"/><path d=\"M13 5v2\"/><path d=\"M13 17v2\"/><path d=\"M13 11v2\"/>"],
 "game":["ゲーム","<line x1=\"6\" x2=\"10\" y1=\"11\" y2=\"11\"/><line x1=\"8\" x2=\"8\" y1=\"9\" y2=\"13\"/><line x1=\"15\" x2=\"15.01\" y1=\"12\" y2=\"12\"/><line x1=\"18\" x2=\"18.01\" y1=\"10\" y2=\"10\"/><path d=\"M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z\"/>"],
+"cards":["カード(ポケカなど)","<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M3 9a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2\"/><path d=\"M3 11h3c.8 0 1.6.3 2.1.9l1.1.9c1.6 1.6 4.1 1.6 5.7 0l1.1-.9c.5-.5 1.3-.9 2.1-.9H21\"/>"],
+"disc":["レコード","<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M6 12c0-1.7.7-3.2 1.8-4.2\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/><path d=\"M18 12c0 1.7-.7 3.2-1.8 4.2\"/>"],
 "music":["音楽","<path d=\"M9 18V5l12-2v13\"/><circle cx=\"6\" cy=\"18\" r=\"3\"/><circle cx=\"18\" cy=\"16\" r=\"3\"/>"],
 "camera":["カメラ","<path d=\"M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z\"/><circle cx=\"12\" cy=\"13\" r=\"3\"/>"],
 "book":["本","<path d=\"M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20\"/>"],
@@ -214,9 +226,12 @@ const ICONS = {"utensils":["食事","<path d=\"M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 
 "bank":["銀行・税金","<line x1=\"3\" x2=\"21\" y1=\"22\" y2=\"22\"/><line x1=\"6\" x2=\"6\" y1=\"18\" y2=\"11\"/><line x1=\"10\" x2=\"10\" y1=\"18\" y2=\"11\"/><line x1=\"14\" x2=\"14\" y1=\"18\" y2=\"11\"/><line x1=\"18\" x2=\"18\" y1=\"18\" y2=\"11\"/><polygon points=\"12 2 20 7 4 7\"/>"],
 "shield":["保険","<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/>"],
 "receipt":["レシート","<path d=\"M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z\"/><path d=\"M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8\"/><path d=\"M12 17.5v-11\"/>"],
+"trend":["投資・積み立て","<polyline points=\"22 7 13.5 15.5 8.5 10.5 2 17\"/><polyline points=\"16 7 22 7 22 13\"/>"],
+"doc":["書類・税金","<path d=\"M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z\"/><path d=\"M14 2v4a2 2 0 0 0 2 2h4\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>"],
 "piggy":["貯金","<path d=\"M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20h4v-2h3v2h4v-4c1-.5 1.7-1 2-2h2v-4h-2c0-1-.5-1.5-1-2V5z\"/><path d=\"M2 9v1c0 1.1.9 2 2 2h1\"/><path d=\"M16 11h.01\"/>"],
 "wallet":["給与","<path d=\"M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1\"/><path d=\"M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4\"/>"],
 "coins":["お金","<circle cx=\"8\" cy=\"8\" r=\"6\"/><path d=\"M18.09 10.37A6 6 0 1 1 10.34 18\"/><path d=\"M7 6h1v4\"/><path d=\"m16.71 13.88.7.71-2.82 2.82\"/>"],
+"mail":["手紙・ご祝儀","<rect width=\"20\" height=\"16\" x=\"2\" y=\"4\" rx=\"2\"/><path d=\"m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7\"/>"],
 "party":["お祝い","<path d=\"M5.8 11.3 2 22l10.7-3.79\"/><path d=\"M4 3h.01\"/><path d=\"M22 8h.01\"/><path d=\"M15 2h.01\"/><path d=\"M22 20h.01\"/><path d=\"m22 2-2.24.75a2.9 2.9 0 0 0-1.96 3.12c.1.86-.57 1.63-1.45 1.63h-.38c-.86 0-1.6.6-1.76 1.44L14 10\"/><path d=\"m22 13-.82-.33c-.86-.34-1.82.2-1.98 1.11c-.11.7-.72 1.22-1.43 1.22H17\"/><path d=\"m11 2 .33.82c.34.86-.2 1.82-1.11 1.98C9.52 4.9 9 5.52 9 6.23V7\"/><path d=\"M11 13c1.93 1.93 2.83 4.17 2 5-.83.83-3.07-.07-5-2-1.93-1.93-2.83-4.17-2-5 .83-.83 3.07.07 5 2Z\"/>"],
 "work":["仕事","<path d=\"M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16\"/><rect width=\"20\" height=\"14\" x=\"2\" y=\"6\" rx=\"2\"/>"],
 "star":["星","<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"/>"],
@@ -234,9 +249,10 @@ const ICONS = {"utensils":["食事","<path d=\"M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 
 "_trash":["","<path d=\"M3 6h18\"/><path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\"/><path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\"/><line x1=\"10\" x2=\"10\" y1=\"11\" y2=\"17\"/><line x1=\"14\" x2=\"14\" y1=\"11\" y2=\"17\"/>"],
 "_check":["","<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m9 12 2 2 4-4\"/>"],
 "_x":["","<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>"],
+"_search":["","<circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/>"],
 "_plus":["","<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>"]};
 /* 選ぶ一覧には出さないアイコン。すでに使っているカテゴリの表示用に絵柄は残す */
-const RETIRED = new Set("basket bag beer cake spray zap steth dumbbell game camera flower school paw shield receipt work".split(" "));
+const RETIRED = new Set("basket bag cake spray dumbbell camera flower school paw shield receipt work".split(" "));
 /* 最初の版で保存した絵文字は、対応する線のアイコンで表示する */
 const EMOJI = {"🍚":"utensils","🧻":"spray","🏠":"house","💡":"bulb","📱":"phone","🚃":"train","💊":"pill","👕":"shirt","🎁":"gift","📦":"package","💴":"wallet","🎉":"party","🪙":"coins"};
 const iconKey = k => Object.hasOwn(ICONS,k||"") ? k : EMOJI[k];
@@ -392,7 +408,9 @@ function seedMe(){
 function scopeTabs(){
   return h("div",{class:"scope",role:"group","aria-label":"個人と共同の切り替え"},SCOPES.map(([k,l])=>h("button",{type:"button","aria-pressed":String(k===S.scope),onclick:()=>{
     if (k===S.scope) return;
+    const find=S.tab==="list"&&S.search; closeSearch();
     S.scope=k; S.fcat=null; S.day=null; S.picked.clear(); render(); scrollTo(0,0);
+    if (find && !(k==="me"&&S.meDenied)) { const q=find.q; openSearch(); S.search.q=q; render(); }
   }},l)));
 }
 /* 新しいルールが入っていないと、個人のデータは読み書きできない */
@@ -465,7 +483,7 @@ function viewInput(){
 function leave(day){
   S.form=null; S.tab="list"; S.day=day||null;
   if (day && day.slice(0,7)!==S.month) { S.month=day.slice(0,7); S.picked.clear(); watchMonth(); }
-  render(); scrollTo(0,0);
+  render(); scrollTo(0,S.search&&!day?S.search.y:0);
 }
 const edit = t => { S.form={back:S.day,id:t.id,type:t.type,amount:String(t.amount),date:t.date,cat:S.cats[t.categoryId]?t.categoryId:OTHER[t.type],payer:t.payer,split:t.type==="expense"?!!t.split:true,shop:t.type==="expense"?t.shop||"":"",
   /* 収入にはお店の欄がないので、以前に入れた分はメモに移して残す */
@@ -526,13 +544,42 @@ function calendar(L){
   while (cells.length%7) cells.push(h("span",{class:"none"}));
   return h("div",{class:"cal"},[..."日月火水木金土"].map((w,i)=>h("span",{class:"w"+(i===0?" sun":i===6?" sat":"")},w)),cells);
 }
+/* ---------- 検索(全期間) ---------- */
+/* 全角と半角、大文字と小文字、ひらがなとカタカナの違いは無視する */
+const fold=x=>String(x||"").normalize("NFKC").toLowerCase().replace(/[\u30a1-\u30f6]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60));
+let searchSub=null, drawFound=null;
+function openSearch(){
+  closeSearch(); S.search={q:"",all:null,max:200,y:0};
+  searchSub=F.onSnapshot(col("transactions"),s=>{ if(!S.search) return; S.search.all=rows(s).filter(t=>!t.deleted).sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0)); if (shown==="list") drawFound?.(); },mine()?onErrMe:onErr);
+  render(); scrollTo(0,0); $("#q")?.focus();
+}
+function closeSearch(){ searchSub?.(); searchSub=null; S.search=null; drawFound=null; }
+function viewSearch(){
+  const q=h("input",{id:"q",value:S.search.q,placeholder:"メモやお店の言葉",enterkeyhint:"search",autocomplete:"off","aria-label":"検索する言葉",oninput:e=>{S.search.q=e.target.value;S.search.max=200;drawFound();}});
+  const box=h("div",{id:"found"});
+  drawFound=()=>{
+    const {q,all,max}=S.search, W=fold(q).split(/\s+/).filter(Boolean);
+    if (!W.length && !S.fcat) return box.replaceChildren(h("p",{class:"empty"},"メモやお店に入っている言葉で、すべての月から探せます。"));
+    if (!all) return box.replaceChildren(h("p",{class:"empty"},"読み込み中…"));
+    const L=all.filter(t=>(!S.fcat||topOf(t)===S.fcat)&&W.every(w=>fold(t.memo+" "+t.shop).includes(w)));
+    if (!L.length) return box.replaceChildren(h("p",{class:"empty"},"見つかりませんでした。"));
+    const o=total(L,"expense"), i=total(L,"income"), P=L.slice(0,max), days=[...new Set(P.map(t=>t.date))];
+    box.replaceChildren(h("div",{class:"card row between",id:"foundsum"},h("b",{},L.length.toLocaleString("ja-JP")+"件"),h("span",{class:"num"},[o>0&&"支出 "+yen(o),i>0&&"収入 "+yen(i)].filter(Boolean).join("・"))),
+      ...days.flatMap(d=>[h("div",{class:"day"},h("span",{},+d.slice(0,4)+"年"+dayLabel(d))),h("div",{class:"list"},P.filter(t=>t.date===d).map(t=>h("button",{class:"item",onclick:()=>{S.search.y=scrollY;edit(t);}},txText(t))))]),
+      ...(L.length>max?[h("button",{class:"btn ghost",onclick:()=>{S.search.max+=200;drawFound();}},"続きを表示")]:[]));
+  };
+  drawFound();
+  return [scopeTabs(),h("div",{class:"sbar"},h("form",{onsubmit:e=>{e.preventDefault();q.blur();}},q),h("button",{onclick:()=>{closeSearch();render();scrollTo(0,0);}},"閉じる")),
+    h("div",{class:"tools"},h("button",{class:"filter",style:"max-width:100%","aria-label":"カテゴリで絞り込む",onclick:pickFilter},svg("_filter"),h("span",{},S.fcat?S.cats[S.fcat].name:"すべてのカテゴリ"))),box];
+}
 function viewList(){
   if (mine() && S.meDenied) return [scopeTabs(),needRules()];
   if (S.fcat && !S.cats[S.fcat]) S.fcat=null;
+  if (S.search) return viewSearch();
   const L=visible(), o=total(L,"expense"), i=total(L,"income"), days=[...new Set(L.map(t=>t.date))];
   const setView=v=>{S.view=v;try{localStorage.setItem("kakeibo-view",v);}catch{}render();};
   return [scopeTabs(),monthNav(),
-    h("div",{class:"tools"},seg("表示",[["cal","カレンダー"],["list","リスト"]],S.view,setView),h("button",{class:"filter","aria-label":"カテゴリで絞り込む",onclick:pickFilter},svg("_filter"),h("span",{},S.fcat?S.cats[S.fcat].name:"カテゴリ"))),
+    h("div",{class:"tools"},seg("表示",[["cal","カレンダー"],["list","リスト"]],S.view,setView),h("button",{class:"filter","aria-label":"カテゴリで絞り込む",onclick:pickFilter},svg("_filter"),h("span",{},S.fcat?S.cats[S.fcat].name:"カテゴリ")),h("button",{class:"find","aria-label":"メモやお店で検索",onclick:openSearch},svg("_search"))),
     h("div",{class:"card totals"},[["支出",o,"out"],["収入",i,"in"],["収支",i-o,""]].map(([l,v,c])=>h("div",{},h("span",{class:"sub"},l),h("b",{class:"num "+c},yen(v))))),
     S.view==="cal" ? calendar(L) : [
     !L.length&&h("p",{class:"empty"},S.txReady?"明細はまだありません。":"読み込み中…"),
@@ -782,6 +829,51 @@ async function csv(){
     sheet("バックアップの準備ができました",h("p",{},`${me?"個人":"共同"}の${all.length}件の明細をCSVファイルにしました。「“ファイル”に保存」を選ぶとiPhoneに残せます。`),h("button",{class:"btn",onclick:go},"保存・共有する"));
   }catch(e){fail(e);}finally{busy=false;}
 }
+/* ---------- 明細のカテゴリをまとめて変える(支出) ---------- */
+async function openBulk(){
+  if (busy) return; if (!navigator.onLine) return toast("まとめて変えるのは、ネットにつながっているときだけできます。");
+  const sc=S.live; busy=true; toast("明細を読み込んでいます…"); let all;
+  try { all=rows(await F.getDocsFromServer(col("transactions",sc))).filter(t=>!t.deleted&&t.type==="expense").sort((a,b)=>b.date.localeCompare(a.date)); } catch(e){ fail(e); return; } finally { busy=false; }
+  if (sc!==S.live) return; $("#toast").hidden=true;
+  const nf=x=>String(x||"").normalize("NFKC").toLowerCase(), words=x=>nf(x).split(/[、,\s]+/).filter(Boolean), off=new Set();
+  const o=(v,l)=>h("option",{value:v},l), catOpts=()=>tops("expense").map(c=>[o(c.id,c.name),kidsOf(c.id).map(k=>o(k.id,c.name+" > "+k.name))]);
+  const change=()=>{ off.clear(); draw(); };
+  const memo=h("input",{id:"bmemo",placeholder:"例:FOD、DAZN",oninput:change,autocomplete:"off"}), price=h("input",{id:"bprice",inputmode:"text",placeholder:"例:1680、1980",oninput:change,autocomplete:"off"});
+  const from=h("select",{id:"bfrom",onchange:change},o("","指定なし"),catOpts()), to=h("select",{id:"bto",onchange:()=>{name.hidden=to.value!=="+";draw();}},o("","選んでください"),o("+","新しいカテゴリを作る"),catOpts());
+  const name=h("input",{id:"bname",placeholder:"新しいカテゴリの名前",maxlength:20,hidden:true,style:"margin-top:8px",oninput:()=>draw(),"aria-label":"新しいカテゴリの名前"});
+  const box=h("div",{id:"bres"}), go=h("button",{class:"btn",id:"bgo"});
+  const hit=()=>{ const W=words(memo.value), P=words(price.value).map(x=>Number(x.replace(/[^\d]/g,""))).filter(x=>x>0), c=from.value;
+    if (!W.length&&!P.length&&!c) return null;
+    return all.filter(t=>(!W.length||W.some(w=>nf(t.memo+" "+t.shop).includes(w)))&&(!P.length||P.includes(t.amount))&&(!c||t.categoryId===c||S.cats[t.categoryId]?.parentId===c)&&t.categoryId!==to.value); };
+  const chosen=()=>(hit()||[]).filter(t=>!off.has(t.id));
+  const label=()=>to.value==="+"?name.value.trim():to.value?catInfo(to.value,"expense").name:"";
+  const count=()=>{ const L=chosen(); go.textContent=L.length&&label()?`${L.length.toLocaleString("ja-JP")}件を「${label()}」に変える`:"条件と変更先を選んでください"; go.disabled=!L.length||!label(); };
+  const draw=()=>{ const L=hit(); count();
+    box.replaceChildren(...(!L?[h("p",{class:"sub"},"上の条件を1つ以上入れると、当てはまる明細が出ます。")]:!L.length?[h("p",{class:"sub"},"当てはまる明細がありません。")]:[
+      h("p",{class:"sub",style:"margin:4px 0 6px"},`${L.length.toLocaleString("ja-JP")}件・${yen(L.reduce((a,t)=>a+t.amount,0))}(変えないものは外してください)`),
+      h("div",{class:"list",style:"background:var(--bg)"},L.slice(0,100).map(t=>h("label",{class:"item"},h("input",{type:"checkbox",class:"check",checked:!off.has(t.id),onchange:e=>{e.target.checked?off.delete(t.id):off.add(t.id);count();}}),
+        h("span",{class:"grow"},h("span",{class:"t",style:"display:block"},catInfo(t.categoryId,"expense").name),h("span",{class:"sub t",style:"display:block"},[t.date.replaceAll("-","/"),t.memo,t.shop].filter(Boolean).join("・"))),h("b",{class:"num"},yen(t.amount))))),
+      L.length>100&&h("p",{class:"sub"},`ほかの${(L.length-100).toLocaleString("ja-JP")}件も対象です。`)].filter(Boolean))); };
+  go.onclick=()=>applyBulk(chosen(),to.value,name.value.trim(),sc);
+  const f=(l,...x)=>h("label",{class:"f"},h("span",{},l),...x);
+  sheet(`${sc==="me"?"個人":"共同"}の支出をまとめて変える`,f("メモやお店に入っている言葉(「、」で区切ると、どれか)",memo),f("今のカテゴリ",from),f("金額(「、」で区切ると、どれか)",price),f("変更先のカテゴリ",to,name),box,go,h("button",{class:"btn plain",onclick:()=>dlg.close()},"やめる"));
+  draw(); dlg.scrollTop=0;
+}
+async function applyBulk(L,to,name,sc){
+  if (busy||!L.length) return; if (!navigator.onLine) return toast("まとめて変えるのは、ネットにつながっているときだけできます。");
+  busy=true; dlg.querySelectorAll("input,select,button").forEach(x=>x.disabled=true);
+  const put=async pairs=>{ for (let i=0;i<pairs.length;i+=400) { const b=F.writeBatch(db); pairs.slice(i,i+400).forEach(([id,c])=>b.update(ref("transactions",id,sc),{categoryId:c,updated:Date.now(),updatedBy:S.uid})); await b.commit(); } };
+  try {
+    let id=to, title=name;
+    if (to==="+") { const T=tops("expense"), had=T.find(c=>same(c.name,name)), look=ZLOOK[name]||["tag","#7d8a86"];
+      if (had) id=had.id; else { const d=F.doc(col("categories",sc)); id=d.id; await F.setDoc(d,{name,icon:look[0],color:look[1],kind:"expense",parentId:null,order:Math.max(-1,...T.map(c=>c.order))+1,hidden:false}); } }
+    else title=catInfo(to,"expense").name;
+    const before=L.map(t=>[t.id,t.categoryId]);
+    await put(L.map(t=>[t.id,id])); dlg.close();
+    toast(`${L.length.toLocaleString("ja-JP")}件を「${title}」に変えました`,"元に戻す",async()=>{ if(busy) return; busy=true; try { await put(before); toast("元のカテゴリに戻しました"); } catch(e){ fail(e); } finally { busy=false; } });
+  } catch(e){ dlg.close(); fail(e); } finally { busy=false; render(); }
+}
+
 /* ---------- Zaimからの取り込み(個人) ----------
    明細ごとに内容から決まるIDを付けるので、同じファイルを何度入れても増えない。 */
 const ZMAP={"payment|食費|食料品":"食費>食料品","payment|食費|晩ご飯":"食費>外食","payment|日用雑貨|その他":"日用品",
@@ -795,7 +887,9 @@ const ZMAP={"payment|食費|食料品":"食費>食料品","payment|食費|晩ご
 "payment|美容・衣服|洋服":"衣服・美容>洋服","payment|美容・衣服|美容院":"衣服・美容>美容院","payment|美容・衣服|アクセサリー・小物":"衣服・美容","payment|美容・衣服|クリーニング":"衣服・美容>クリーニング","payment|美容・衣服|その他":"衣服・美容",
 "payment|医療・保険|病院代":"医療・健康>病院代","payment|医療・保険|薬代":"医療・健康>薬代","payment|教育・教養|参考書":"教育・教養>参考書","payment|教育・教養|その他":"教育・教養>その他","payment|税金|その他":"その他",
 "payment|その他|その他":"投資>積み立て","payment|その他|その他(メモあり)":"その他","payment|メモに「ポケカ」|-":"エンタメ>カード","income|給与所得|-":"給与","income|賞与|-":"賞与","income|その他|-":"その他"};
-const ZLOOK={"クルマ":["car","#5b7f95"],"エンタメ":["ticket","#b0569c"],"教育・教養":["book","#7a6a4f"],"投資":["piggy","#2f8f6b"]};
+const ZSUB="payment|サブスク(FOD・DAZN・アマプラ・音楽の月額)|-";
+ZMAP[ZSUB]="サブスク";
+const ZLOOK={"サブスク":["card","#6a6fc0"],"クルマ":["car","#5b7f95"],"エンタメ":["ticket","#b0569c"],"教育・教養":["book","#7a6a4f"],"投資":["piggy","#2f8f6b"]};
 const same=(a,b)=>a.normalize("NFKC").trim()===b.normalize("NFKC").trim();
 const meTops=kind=>Object.values(S.catsBy.me).filter(c=>!c.parentId&&c.kind===kind&&(!c.hidden||isOther(c.id))).sort((a,b)=>a.order-b.order);
 const meKids=id=>Object.values(S.catsBy.me).filter(c=>c.parentId===id&&!c.hidden).sort((a,b)=>a.order-b.order);
@@ -834,9 +928,12 @@ function readZaim(buf){
     if (!["payment","income"].includes(m) || !/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isInteger(n) || n<=0) { skip++; continue; }
     const memo=[v(r,"品目"),v(r,"メモ")].filter(Boolean).join(" ").replace(/\s+/g," ").slice(0,200), shop=m==="payment"?v(r,"お店").slice(0,60):"";
     const raw=[date,m,cat,sub,n,memo,shop].join("|"), k=seen[raw]=(seen[raw]||0)+1;
-    let key=m+"|"+cat+"|"+(sub||"-"); if (m==="payment"&&memo.includes("ポケカ")) key="payment|メモに「ポケカ」|-"; else if (key==="payment|その他|その他"&&memo) key+="(メモあり)";
+    let key=m+"|"+cat+"|"+(sub||"-"); if (m==="payment"&&/fod|dazn|アマプラ/i.test(memo.normalize("NFKC"))) key=ZSUB; else if (m==="payment"&&memo.includes("ポケカ")) key="payment|メモに「ポケカ」|-"; else if (key==="payment|その他|その他"&&memo) key+="(メモあり)";
     items.push({id:zId(raw+"|"+k),key,kind:m==="income"?"income":"expense",date,n,memo,shop});
   }
+  /* エンタメ > 音楽で、メモがなく、同じ金額が3か月以上あるものは月額とみなす */
+  const months={}; for (const i of items) if (i.key==="payment|エンタメ|音楽"&&!i.memo) (months[i.n]??=new Set()).add(i.date.slice(0,7));
+  for (const i of items) if (i.key==="payment|エンタメ|音楽"&&!i.memo&&months[i.n].size>=3) i.key=ZSUB;
   return {items,skip};
 }
 function zaimPanel(){
@@ -934,6 +1031,7 @@ function viewSettings(){
     h("h2",{},me?"個人のカテゴリ":"共同のカテゴリ"),h("div",{class:"block"},seg("種類",[["expense","支出"],["income","収入"]],catKind,v=>{catKind=v;render();})),
     h("div",{class:"list"},tops(catKind).map(catRow)),
     h("button",{class:"btn ghost",onclick:()=>editCat(null,null)},"カテゴリを追加"),
+    h("button",{class:"btn ghost",onclick:openBulk},"明細のカテゴリをまとめて変える"),
     h("h2",{},me?"個人のデータ":"共同のデータ"),h("button",{class:"btn ghost",onclick:csv},"全明細をCSVで保存"),
     me&&zaimPanel()],
     h("h2",{},"アプリを開いたとき、最初に出すタブ"),h("div",{id:"start"},seg("最初に出すタブ",SCOPES,S.first||startScope(),setStart)),
@@ -971,7 +1069,7 @@ function render(){
   else [key,v]=[S.tab,{input:viewInput,list:viewList,settle:viewSettle,settings:viewSettings}[S.tab]];
   const nav=$("#nav"), tabbed=TABS.some(t=>t[0]===key);
   nav.hidden=!tabbed;
-  if (tabbed) nav.firstElementChild.replaceChildren(...TABS.map(([k,i,l])=>h("button",{"aria-current":k===key?"page":null,onclick:()=>{if(S.form?.id||S.form?.back)S.form=null;S.day=null;S.tab=k;render();scrollTo(0,0);}},svg(i),l)));
+  if (tabbed) nav.firstElementChild.replaceChildren(...TABS.map(([k,i,l])=>h("button",{"aria-current":k===key?"page":null,onclick:()=>{if(S.form?.id||S.form?.back)S.form=null;S.day=null;closeSearch();S.tab=k;render();scrollTo(0,0);}},svg(i),l)));
   shown=key;
   app.replaceChildren(...v().flat(9).filter(x=>x!=null&&x!==false));
   document.body.classList.toggle("form",shown==="input");
@@ -983,6 +1081,7 @@ function update(){
   const mk=JSON.stringify(S.members), changed=mk!==memberKey; memberKey=mk;
   if (S.uid && S.members[S.uid]) {
     if (shown==="input" && S.tab==="input") { if (changed && !app.contains(document.activeElement)) render(); else drawCats?.(); return; }
+    if (shown==="list" && S.tab==="list" && S.search && $("#found")) { drawFound?.(); return; } /* 検索の入力中は作り直さない */
   } else if (shown==="welcome") return;
   render();
 }
@@ -993,7 +1092,7 @@ if (vv) { vv.addEventListener("resize",lift); vv.addEventListener("scroll",lift)
 const bar=()=>{ $("#bar").hidden=navigator.onLine; $("#bar").textContent="圏外です。入力した内容は、つながったときに送られます。"; };
 addEventListener("online",bar); addEventListener("offline",bar); bar();
 F.onAuthStateChanged(auth,u=>{
-  stop(); Object.assign(S,{uid:u?.uid||null,members:{},catsBy:{me:{},us:{}},loaded:{me:false,us:false},meDenied:false,imports:[],scope:startScope(),live:startScope(),txs:[],sets:[],form:null,day:null,fcat:null,denied:false,membersReady:false,tab:"input"}); S.picked.clear(); seeded={}; memberKey=""; shown="";
+  stop(); closeSearch(); Object.assign(S,{uid:u?.uid||null,members:{},catsBy:{me:{},us:{}},loaded:{me:false,us:false},meDenied:false,imports:[],scope:startScope(),live:startScope(),txs:[],sets:[],form:null,day:null,fcat:null,denied:false,membersReady:false,tab:"input"}); S.picked.clear(); seeded={}; memberKey=""; shown="";
   if (u) { start(); setTimeout(sweep,5000); } render();
 });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(e=>console.warn(e));
