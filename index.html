@@ -327,7 +327,7 @@ function monthNav(){
 /* 「その他」は、消したカテゴリの明細の移動先なので消せない */
 const OTHER = {expense:"etc", income:"iother"};
 const isOther = id => Object.values(OTHER).includes(id);
-const otherOf = kind => S.cats[OTHER[kind]] || {id:OTHER[kind],name:kind==="income"?"その他収入":"その他",icon:kind==="income"?"coins":"package",color:kind==="income"?"#17697f":"#7d8a86"};
+const otherOf = kind => S.cats[OTHER[kind]] || {id:OTHER[kind],name:"その他",icon:kind==="income"?"coins":"package",color:kind==="income"?"#17697f":"#7d8a86"};
 const kidsOf = (pid,all) => Object.values(S.cats).filter(c=>(c.parentId||null)===pid && (all||!c.hidden||isOther(c.id))).sort((a,b)=>a.order-b.order||a.id.localeCompare(b.id));
 const tops = (kind,all) => kidsOf(null,all).filter(c=>c.kind===kind);
 function catInfo(id,type){
@@ -346,6 +346,8 @@ function watchCats(sc){
   return F.onSnapshot(col("categories",sc), {includeMetadataChanges:true}, s=>{
     S.catsBy[sc]=Object.fromEntries(rows(s).map(c=>[c.id,c]));
     if (!s.metadata.fromCache) S.loaded[sc]=true;
+    /* 最初の版の「その他収入」は「その他」に直す */
+    if (S.loaded[sc] && S.catsBy[sc].iother?.name==="その他収入") F.updateDoc(ref("categories","iother",sc),{name:"その他"}).catch(e=>console.warn(e));
     if (sc==="us" && !s.size && S.loaded.us && !seeded.us) { seeded.us=true; seed(); }
     /* 個人のカテゴリは、最初だけ共同のものを写して作る。その後は別々に変えられる */
     if (S.loaded.me && S.loaded.us && !seeded.me && !Object.keys(S.catsBy.me).length && Object.keys(S.catsBy.us).length) { seeded.me=true; seedMe(); }
@@ -372,7 +374,7 @@ function watchMonth(){
 }
 function seed(){
   const E=[["food","食費","utensils","#e08a2e",["食料品","外食","カフェ"]],["daily","日用品","paper","#4a90a4",["消耗品","子ども"]],["home","住まい","house","#8a6bb0",["家賃","家具・家電"]],["util","水道・光熱","bulb","#d1a800",["電気","ガス","水道"]],["net","通信","phone","#3f7fcf",["スマホ","ネット"]],["move","交通","train","#4c9a5b",["電車・バス","車・ガソリン"]],["med","医療・健康","pill","#d0596b",[]],["wear","衣服・美容","shirt","#c264a0",[]],["fun","交際・娯楽","gift","#e06a4a",["旅行","プレゼント"]],["etc","その他","package","#7d8a86",[]]];
-  const I=[["pay","給与","wallet","#17697f",[]],["bonus","賞与","party","#17697f",[]],["iother","その他収入","coins","#17697f",[]]];
+  const I=[["pay","給与","wallet","#17697f",[]],["bonus","賞与","party","#17697f",[]],["iother","その他","coins","#17697f",[]]];
   const b=F.writeBatch(db);
   for (const [kind,L] of [["expense",E],["income",I]]) L.forEach(([id,name,ic,color,ks],i)=>{
     b.set(ref("categories",id,"us"),{name,icon:ic,color,kind,parentId:null,order:i,hidden:false});
@@ -783,16 +785,16 @@ async function csv(){
 /* ---------- Zaimからの取り込み(個人) ----------
    明細ごとに内容から決まるIDを付けるので、同じファイルを何度入れても増えない。 */
 const ZMAP={"payment|食費|食料品":"食費>食料品","payment|食費|晩ご飯":"食費>外食","payment|日用雑貨|その他":"日用品",
-"payment|交際費|その他":"交際費","payment|交際費|プレゼント":"交際費>プレゼント","payment|交際費|飲み会":"交際費","payment|交際費|ご祝儀・香典":"交際費>ご祝儀・香典",
+"payment|交際費|その他":"交際費","payment|交際費|プレゼント":"交際費>プレゼント","payment|交際費|飲み会":"交際費>飲み会","payment|交際費|ご祝儀・香典":"交際費>ご祝儀・香典",
 "payment|エンタメ|音楽":"エンタメ>音楽","payment|エンタメ|その他":"エンタメ","payment|エンタメ|ゲーム":"エンタメ>ゲーム","payment|エンタメ|レジャー":"エンタメ>レジャー",
-"payment|クルマ|ガソリン":"クルマ>ガソリン","payment|クルマ|駐車場":"クルマ>駐車場","payment|クルマ|その他":"クルマ","payment|クルマ|高速料金":"クルマ>高速料金","payment|クルマ|自動車税":"クルマ>自動車税","payment|クルマ|免許教習":"クルマ",
+"payment|クルマ|ガソリン":"クルマ>ガソリン","payment|クルマ|駐車場":"クルマ>駐車場","payment|クルマ|その他":"クルマ","payment|クルマ|高速料金":"クルマ>高速料金","payment|クルマ|自動車税":"クルマ>自動車税","payment|クルマ|免許教習":"クルマ>免許教習",
 "payment|交通|電車":"交通>電車・バス","payment|交通|タクシー":"交通","payment|交通|その他":"交通>電車・バス",
 "payment|住まい|家賃":"住まい>家賃","payment|住まい|その他":"住まい","payment|住まい|家具":"住まい>家具・家電","payment|住まい|家電":"住まい>家具・家電",
 "payment|水道・光熱|電気料金":"水道・光熱>電気","payment|水道・光熱|ガス料金":"水道・光熱>ガス","payment|水道・光熱|水道料金":"水道・光熱>水道",
 "payment|通信|携帯電話料金":"通信>スマホ","payment|通信|インターネット関連費":"通信>ネット",
-"payment|美容・衣服|洋服":"衣服・美容>洋服","payment|美容・衣服|美容院":"衣服・美容>美容院","payment|美容・衣服|アクセサリー・小物":"衣服・美容","payment|美容・衣服|クリーニング":"衣服・美容","payment|美容・衣服|その他":"衣服・美容",
-"payment|医療・保険|病院代":"医療・健康","payment|医療・保険|薬代":"医療・健康","payment|教育・教養|参考書":"教育・教養","payment|教育・教養|その他":"教育・教養>その他","payment|税金|その他":"その他",
-"payment|その他|その他":"投資>積み立て","payment|その他|その他(メモあり)":"その他","payment|メモに「ポケカ」|-":"エンタメ>カード","income|給与所得|-":"給与","income|賞与|-":"賞与","income|その他|-":"その他収入"};
+"payment|美容・衣服|洋服":"衣服・美容>洋服","payment|美容・衣服|美容院":"衣服・美容>美容院","payment|美容・衣服|アクセサリー・小物":"衣服・美容","payment|美容・衣服|クリーニング":"衣服・美容>クリーニング","payment|美容・衣服|その他":"衣服・美容",
+"payment|医療・保険|病院代":"医療・健康>病院代","payment|医療・保険|薬代":"医療・健康>薬代","payment|教育・教養|参考書":"教育・教養>参考書","payment|教育・教養|その他":"教育・教養>その他","payment|税金|その他":"その他",
+"payment|その他|その他":"投資>積み立て","payment|その他|その他(メモあり)":"その他","payment|メモに「ポケカ」|-":"エンタメ>カード","income|給与所得|-":"給与","income|賞与|-":"賞与","income|その他|-":"その他"};
 const ZLOOK={"クルマ":["car","#5b7f95"],"エンタメ":["ticket","#b0569c"],"教育・教養":["book","#7a6a4f"],"投資":["piggy","#2f8f6b"]};
 const same=(a,b)=>a.normalize("NFKC").trim()===b.normalize("NFKC").trim();
 const meTops=kind=>Object.values(S.catsBy.me).filter(c=>!c.parentId&&c.kind===kind&&(!c.hidden||isOther(c.id))).sort((a,b)=>a.order-b.order);
