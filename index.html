@@ -82,7 +82,7 @@ svg{width:20px;height:20px;flex:none}
 .tools{display:flex;gap:10px;margin-bottom:12px}.tools .seg{flex:1}.tools .seg button{white-space:nowrap;padding:4px 2px;font-size:min(15px,3.8vw)}
 .filter{display:flex;align-items:center;gap:6px;min-height:48px;padding:0 14px;border-radius:11px;background:var(--card);max-width:46%}
 .filter svg{color:var(--main)}.filter span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;margin:0 -16px 12px;background:var(--line);border-block:1px solid var(--line)}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;margin:0 -16px 12px;background:var(--bg)}
 .cal>*{background:var(--card)}
 .cal .w{background:var(--bg);text-align:center;font-size:12px;padding:5px 0;color:var(--sub)}
 .cal .w.sun{color:var(--out)}.cal .w.sat{color:var(--in)}.cal .none{background:var(--bg)}
@@ -121,6 +121,9 @@ body.form:not(.kb) #toast{bottom:calc(var(--base) + 66px)}
 .card.done{background:var(--soft);border:1px solid color-mix(in srgb,var(--main) 35%,transparent)}.card.done svg{width:28px;height:28px;color:var(--main)}
 .tag{background:var(--line)}.tag.done{background:var(--main);color:var(--on)}
 .mini.undo{color:var(--sub);margin-right:-8px}
+.scope{display:flex;margin:-12px -16px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+.scope button{flex:1;min-height:48px;font-weight:600;color:var(--sub);border-bottom:3px solid transparent}
+.scope button[aria-pressed=true]{color:var(--main);border-bottom-color:var(--main)}
 .empty{text-align:center;color:var(--sub);padding:32px 12px}
 .child{padding-left:34px}
 .err{color:var(--out);font-size:14px}
@@ -258,15 +261,23 @@ const fb = F.initializeApp(firebaseConfig);
 const auth = F.getAuth(fb);
 const db = F.initializeFirestore(fb, {localCache: F.persistentLocalCache({tabManager: F.persistentMultipleTabManager()})});
 const HH = "households/main";
-const col = n => F.collection(db, HH+"/"+n);
-const ref = (n,id) => F.doc(db, HH+"/"+n+"/"+id);
+/* 共同は households/main、個人は personal/(自分のUID)。何も指定しなければ、いま表示中の方 */
+const at = sc => sc==="me" ? "personal/"+S.uid : HH;
+const col = (n,sc=S.live) => F.collection(db, at(sc)+"/"+n);
+const ref = (n,id,sc=S.live) => F.doc(db, at(sc)+"/"+n+"/"+id);
 
 /* ---------- 状態 ---------- */
 const pad = n => String(n).padStart(2,"0");
 const today = () => { const d=new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
-const S = {uid:null, tab:"input", month:today().slice(0,7), members:{}, cats:{}, txs:[], sets:[], txReady:false, picked:new Set(), form:null, denied:false, day:null, fcat:null, view:"cal"};
+const S = {uid:null, tab:"input", month:today().slice(0,7), members:{}, catsBy:{me:{},us:{}}, txs:[], sets:[], txReady:false, picked:new Set(), form:null, denied:false, day:null, fcat:null, view:"cal"};
+/* scope: 選んでいるタブ(me=個人, us=共同)。live: いま読み込んでいる方(精算の画面では必ず共同) */
+const SCOPES=[["me","個人"],["us","共同"]];
+const startScope=()=>{ try { return localStorage.getItem("kakeibo-start")==="me"?"me":"us"; } catch { return "us"; } };
+S.scope=S.live=startScope(); S.meDenied=false; S.loaded={me:false,us:false};
+Object.defineProperty(S,"cats",{get:()=>S.catsBy[S.live]});
+const mine=()=>S.live==="me";
 try { if (localStorage.getItem("kakeibo-view")==="list") S.view="list"; } catch {}
-let monthSubs = [], baseSubs = [], seeded = false, busy = false;
+let monthSubs = [], baseSubs = [], seeded = {}, busy = false;
 
 const yen = n => (n<0?"−":"")+"¥"+Math.abs(n).toLocaleString("ja-JP");
 const parseYen = s => { const t=String(s).normalize("NFKC").replace(/[¥\\,\s円]/g,""); return /^\d{1,9}$/.test(t) ? Number(t) : NaN; };
@@ -330,15 +341,22 @@ const icon = c => h("span",{class:"ico",style:`background:${okColor(c.color)}33;
 /* ---------- データの購読 ---------- */
 const rows = s => s.docs.map(d=>({...d.data(), id:d.id}));
 function onErr(e){ console.error(e); if(e.code==="permission-denied"){ S.denied=true; render(); } else fail(e); }
+function onErrMe(e){ console.warn(e); if(e.code==="permission-denied"){ S.meDenied=true; if (S.live==="me") render(); } else fail(e); }
+function watchCats(sc){
+  return F.onSnapshot(col("categories",sc), {includeMetadataChanges:true}, s=>{
+    S.catsBy[sc]=Object.fromEntries(rows(s).map(c=>[c.id,c]));
+    if (!s.metadata.fromCache) S.loaded[sc]=true;
+    if (sc==="us" && !s.size && S.loaded.us && !seeded.us) { seeded.us=true; seed(); }
+    /* 個人のカテゴリは、最初だけ共同のものを写して作る。その後は別々に変えられる */
+    if (S.loaded.me && S.loaded.us && !seeded.me && !Object.keys(S.catsBy.me).length && Object.keys(S.catsBy.us).length) { seeded.me=true; seedMe(); }
+    if (sc===S.live) update();
+  }, sc==="me"?onErrMe:onErr);
+}
 function start(){
   stop();
   baseSubs = [
-    F.onSnapshot(col("members"), s=>{ S.members=Object.fromEntries(rows(s).map(m=>[m.id,m])); S.membersReady ||= !s.metadata.fromCache || s.size>0; update(); }, onErr),
-    F.onSnapshot(col("categories"), {includeMetadataChanges:true}, s=>{
-      S.cats=Object.fromEntries(rows(s).map(c=>[c.id,c]));
-      if (!s.size && !s.metadata.fromCache && !seeded) { seeded=true; seed(); }
-      update();
-    }, onErr)
+    F.onSnapshot(col("members","us"), s=>{ S.members=Object.fromEntries(rows(s).map(m=>[m.id,m])); S.membersReady ||= !s.metadata.fromCache || s.size>0; update(); }, onErr),
+    watchCats("us"), watchCats("me")
   ];
   watchMonth();
 }
@@ -346,27 +364,45 @@ function stop(){ [...baseSubs,...monthSubs].forEach(f=>f()); baseSubs=[]; monthS
 function watchMonth(){
   monthSubs.forEach(f=>f()); S.txs=[]; S.sets=[]; S.txReady=false;
   const q = n => F.query(col(n), F.where("month","==",S.month));
+  if (mine() && S.meDenied) return;
   monthSubs = [
-    F.onSnapshot(q("transactions"), s=>{ S.txs=rows(s).sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0)); S.txReady=true; update(); }, onErr),
-    F.onSnapshot(q("settlements"), s=>{ S.sets=rows(s).sort((a,b)=>b.at-a.at); update(); }, onErr)
-  ];
+    F.onSnapshot(q("transactions"), s=>{ S.txs=rows(s).sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0)); S.txReady=true; update(); }, mine()?onErrMe:onErr)];
+  if (!mine()) monthSubs.push(F.onSnapshot(q("settlements"), s=>{ S.sets=rows(s).sort((a,b)=>b.at-a.at); update(); }, onErr));
 }
 function seed(){
   const E=[["food","食費","utensils","#e08a2e",["食料品","外食","カフェ"]],["daily","日用品","paper","#4a90a4",["消耗品","子ども"]],["home","住まい","house","#8a6bb0",["家賃","家具・家電"]],["util","水道・光熱","bulb","#d1a800",["電気","ガス","水道"]],["net","通信","phone","#3f7fcf",["スマホ","ネット"]],["move","交通","train","#4c9a5b",["電車・バス","車・ガソリン"]],["med","医療・健康","pill","#d0596b",[]],["wear","衣服・美容","shirt","#c264a0",[]],["fun","交際・娯楽","gift","#e06a4a",["旅行","プレゼント"]],["etc","その他","package","#7d8a86",[]]];
   const I=[["pay","給与","wallet","#17697f",[]],["bonus","賞与","party","#17697f",[]],["iother","その他収入","coins","#17697f",[]]];
   const b=F.writeBatch(db);
   for (const [kind,L] of [["expense",E],["income",I]]) L.forEach(([id,name,ic,color,ks],i)=>{
-    b.set(ref("categories",id),{name,icon:ic,color,kind,parentId:null,order:i,hidden:false});
-    ks.forEach((k,j)=>b.set(ref("categories",id+"-"+j),{name:k,icon:"",color,kind,parentId:id,order:j,hidden:false}));
+    b.set(ref("categories",id,"us"),{name,icon:ic,color,kind,parentId:null,order:i,hidden:false});
+    ks.forEach((k,j)=>b.set(ref("categories",id+"-"+j,"us"),{name:k,icon:"",color,kind,parentId:id,order:j,hidden:false}));
   });
   save(b.commit());
 }
+function seedMe(){
+  const U=S.catsBy.us, on=c=>isOther(c.id)||!c.hidden, b=F.writeBatch(db);
+  for (const c of Object.values(U)) if (on(c) && (!c.parentId || (U[c.parentId] && on(U[c.parentId])))) { const {id,...d}=c; b.set(ref("categories",id,"me"),{...d,hidden:false}); }
+  b.commit().catch(e=>console.warn(e));
+}
+
+/* ---------- 個人と共同の切り替え ---------- */
+function scopeTabs(){
+  return h("div",{class:"scope",role:"group","aria-label":"個人と共同の切り替え"},SCOPES.map(([k,l])=>h("button",{type:"button","aria-pressed":String(k===S.scope),onclick:()=>{
+    if (k===S.scope) return;
+    S.scope=k; S.fcat=null; S.day=null; S.picked.clear(); render(); scrollTo(0,0);
+  }},l)));
+}
+/* 新しいルールが入っていないと、個人のデータは読み書きできない */
+const needRules=()=>h("div",{class:"card",id:"needrules"},h("b",{},"個人用の準備がまだです"),h("p",{style:"margin:6px 0 0"},"Firebaseの「Firestore」→「ルール」を、新しいものに入れ替えて公開してください。共同の方は、このまま使えます。"),
+  h("button",{class:"btn ghost",type:"button",onclick:()=>location.reload()},"もう一度確認する"));
 
 /* ---------- 入力 ---------- */
 const blank = keep => ({id:null,type:"expense",amount:"",date:today(),cat:null,payer:S.uid,split:true,shop:"",memo:"",...keep});
 let drawCats = null;
 function viewInput(){
-  const f = S.form ||= blank();
+  const f = S.form ||= blank(), me=mine();
+  if (me && S.meDenied) { drawCats=null; return [scopeTabs(),needRules()]; }
+  if (!f.id && f.cat && !S.cats[f.cat]) f.cat=null;
   const redraw = ()=>render(true);
   const locked = ()=>isSettled(S.txs.find(t=>t.id===f.id)||{});
   const catBox = h("div");
@@ -389,16 +425,17 @@ function viewInput(){
     if (!(n>0)) { toast("金額を1円以上の数字で入れてください"); amount.focus(); return; }
     if (!f.date) { toast("日付を選んでください"); return; }
     if (!S.cats[f.cat]) { toast("カテゴリを選んでください"); return; }
-    const d={type:f.type,amount:n,date:f.date,month:f.date.slice(0,7),categoryId:f.cat,payer:f.payer,split:f.type==="expense"&&f.split,shop:f.type==="expense"?f.shop.trim():"",memo:f.memo.trim(),updatedBy:S.uid,updated:Date.now()};
+    const d={type:f.type,amount:n,date:f.date,month:f.date.slice(0,7),categoryId:f.cat,payer:me?S.uid:f.payer,split:!me&&f.type==="expense"&&f.split,shop:f.type==="expense"?f.shop.trim():"",memo:f.memo.trim(),updatedBy:S.uid,updated:Date.now()};
     const back=()=>{ if (S.fcat && topOf(d)!==S.fcat) S.fcat=null; leave(f.back?d.date:null); };
     if (f.id) { save(F.updateDoc(ref("transactions",f.id),d)); back(); toast("変更しました"); return; }
     else { save(F.setDoc(F.doc(col("transactions")),{...d,deleted:false,parts:{},created:Date.now(),createdBy:S.uid}));
-      if (f.back) { back(); toast(`${yen(n)} を記録しました`); return; }
-      S.form=blank({type:f.type,date:f.date,payer:f.payer}); toast(`${yen(n)} を記録しました`); }
+      if (f.back) { back(); toast(`${me?"個人":"共同"}に ${yen(n)} を記録しました`); return; }
+      S.form=blank({type:f.type,date:f.date,payer:f.payer}); toast(`${me?"個人":"共同"}に ${yen(n)} を記録しました`); }
     render(true); scrollTo(0,0);
   };
   return [
-    h("h1",{},f.id?"明細を編集":f.back?dayLabel(f.back)+"に追加":"入力"),
+    !f.id&&scopeTabs(),
+    h("h1",{},f.id?`明細を編集(${me?"個人":"共同"})`:f.back?dayLabel(f.back)+"に追加":"入力"),
     h("form",{onsubmit:submit,novalidate:true},
       h("div",{class:"card"},
         h("div",{class:"block"},seg("種類",[["expense","支出"],["income","収入"]],f.type,v=>{if(f.type!==v){f.type=v;f.cat=null;redraw();}})),
@@ -406,19 +443,19 @@ function viewInput(){
         inp("date","日付","date")),
       h("div",{class:"card"},h("span",{class:"lab"},"カテゴリ"),catBox),
       h("div",{class:"card"},
-        h("div",{class:"block"},h("span",{class:"lab"},f.type==="expense"?"支払った人":"受け取った人"),seg("支払った人",people,f.payer,v=>{f.payer=v;redraw();})),
-        f.type==="expense"&&h("div",{class:"block"},h("span",{class:"lab"},"折半"),seg("折半",[[true,"する"],[false,"しない"]],f.split,v=>{f.split=v;redraw();})),
+        !me&&h("div",{class:"block"},h("span",{class:"lab"},f.type==="expense"?"支払った人":"受け取った人"),seg("支払った人",people,f.payer,v=>{f.payer=v;redraw();})),
+        !me&&f.type==="expense"&&h("div",{class:"block"},h("span",{class:"lab"},"折半"),seg("折半",[[true,"する"],[false,"しない"]],f.split,v=>{f.split=v;redraw();})),
         inp("memo","メモ","text",{maxlength:200}), f.type==="expense"&&inp("shop","お店","text",{maxlength:60})),
       h("div",{class:"fix"},h("button",{class:"btn",type:"submit"},f.id?"変更を保存":"記録する")),
       (f.id||f.back)&&h("button",{class:"btn plain",type:"button",onclick:()=>leave(f.back)},"やめる"),
       f.id&&locked()&&h("p",{class:"sub",style:"text-align:center"},"精算済みのため削除できません。削除するには、先にお金を受け取った側が「精算」の記録から取り消してください。"),
       f.id&&!locked()&&h("button",{class:"btn danger",type:"button",onclick:()=>{
         if (locked()) { toast("相手が精算したため、削除できません"); redraw(); return; }
-        const id=f.id;
-        save(F.updateDoc(ref("transactions",id),{deleted:true,updatedBy:S.uid,updated:Date.now()}));
+        const doc=ref("transactions",f.id); /* 途中でタブを替えても同じ明細を指すように、先に決めておく */
+        save(F.updateDoc(doc,{deleted:true,updatedBy:S.uid,updated:Date.now()}));
         leave(f.back);
-        const timer=setTimeout(()=>purge(id),6000);
-        toast("削除しました","元に戻す",()=>{clearTimeout(timer);save(F.updateDoc(ref("transactions",id),{deleted:false,updated:Date.now()}));});
+        const timer=setTimeout(()=>purge(doc),6000);
+        toast("削除しました","元に戻す",()=>{clearTimeout(timer);save(F.updateDoc(doc,{deleted:false,updated:Date.now()}));});
       }},"この明細を削除"))];
 }
 /* 入力画面から一覧へ戻る。日を選んで開いた場合は、その日の明細を開き直す */
@@ -435,32 +472,33 @@ const edit = t => { S.form={back:S.day,id:t.id,type:t.type,amount:String(t.amoun
    「元に戻す」が押されなかった明細をデータベースから消す。
    精算済みの明細は画面から削除できない。行き違いで印が付いても、ここでは消さない。 */
 const isSettled = t => Object.keys(t.parts||{}).length>0;
-async function purge(id){
+async function purge(doc){
   if (!navigator.onLine) return;
   try { await F.runTransaction(db,async tr=>{
-    const x=await tr.get(ref("transactions",id));
+    const x=await tr.get(doc);
     if (x.exists() && x.data().deleted && !isSettled(x.data())) tr.delete(x.ref);
   }); } catch(e){ console.warn(e); }
 }
 /* 途中でアプリを閉じた分などを、次に開いたときに片付ける */
 async function sweep(){
   if (!S.uid || !navigator.onLine) return;
-  try {
-    const old=rows(await F.getDocs(F.query(col("transactions"),F.where("deleted","==",true)))).filter(t=>!isSettled(t) && Date.now()-(t.updated||0)>60000);
-    for (const t of old) await purge(t.id);
+  for (const sc of ["us","me"]) if (S.uid && !(sc==="me" && S.meDenied)) try {
+    const old=rows(await F.getDocs(F.query(col("transactions",sc),F.where("deleted","==",true)))).filter(t=>!isSettled(t) && Date.now()-(t.updated||0)>60000);
+    for (const t of old) await purge(ref("transactions",t.id,sc));
   } catch(e){ console.warn(e); }
 }
 addEventListener("online",()=>setTimeout(sweep,5000));
 
 /* ---------- 一覧 ---------- */
 function status(t){
+  if (mine()) return null;
   const base=pair()[0]; if (!base || t.type!=="expense") return null;
   const has=Object.keys(t.parts||{}).length>0, r=remain(t,base);
   if (has) return r===0 ? "精算済み" : "差額あり";
   return t.split ? null : "折半なし";
 }
 function txText(t){
-  const c=catInfo(t.categoryId,t.type), st=status(t), extra=[nameOf(t.payer),t.shop,t.memo].filter(Boolean).join("・");
+  const c=catInfo(t.categoryId,t.type), st=status(t), extra=[!mine()&&nameOf(t.payer),t.shop,t.memo].filter(Boolean).join("・");
   return [icon(c),h("span",{class:"grow"},h("span",{class:"t",style:"display:block"},c.name),h("span",{class:"sub t",style:"display:block"},extra)),
     h("span",{style:"text-align:right"},h("b",{class:"num "+(t.type==="income"?"in":"")},(t.type==="income"?"+":"")+yen(t.amount)),st&&h("span",{style:"display:block"},h("span",{class:"tag"+(st==="精算済み"?" done":"")},st)))];
 }
@@ -486,10 +524,11 @@ function calendar(L){
   return h("div",{class:"cal"},[..."日月火水木金土"].map((w,i)=>h("span",{class:"w"+(i===0?" sun":i===6?" sat":"")},w)),cells);
 }
 function viewList(){
+  if (mine() && S.meDenied) return [scopeTabs(),needRules()];
   if (S.fcat && !S.cats[S.fcat]) S.fcat=null;
   const L=visible(), o=total(L,"expense"), i=total(L,"income"), days=[...new Set(L.map(t=>t.date))];
   const setView=v=>{S.view=v;try{localStorage.setItem("kakeibo-view",v);}catch{}render();};
-  return [monthNav(),
+  return [scopeTabs(),monthNav(),
     h("div",{class:"tools"},seg("表示",[["cal","カレンダー"],["list","リスト"]],S.view,setView),h("button",{class:"filter","aria-label":"カテゴリで絞り込む",onclick:pickFilter},svg("_filter"),h("span",{},S.fcat?S.cats[S.fcat].name:"カテゴリ"))),
     h("div",{class:"card totals"},[["支出",o,"out"],["収入",i,"in"],["収支",i-o,""]].map(([l,v,c])=>h("div",{},h("span",{class:"sub"},l),h("b",{class:"num "+c},yen(v))))),
     S.view==="cal" ? calendar(L) : [
@@ -601,7 +640,7 @@ const cancel=s=>online(async()=>{
 let catKind="expense";
 function editName(u){
   const i=h("input",{value:S.members[u]?.name||"",maxlength:12});
-  sheet("表示する名前",h("form",{onsubmit:e=>{e.preventDefault();const n=i.value.trim();if(!n)return;save(F.setDoc(ref("members",u),{name:n},{merge:true}));dlg.close();}},h("label",{class:"f"},h("span",{},"名前(12文字まで)"),i),h("button",{class:"btn"},"保存")));
+  sheet("表示する名前",h("form",{onsubmit:e=>{e.preventDefault();const n=i.value.trim();if(!n)return;save(F.setDoc(ref("members",u,"us"),{name:n},{merge:true}));dlg.close();}},h("label",{class:"f"},h("span",{},"名前(12文字まで)"),i),h("button",{class:"btn"},"保存")));
 }
 function editCat(c,parentId){
   const isNew=!c, p=parentId?S.cats[parentId]:null, v=c||{name:"",icon:"",color:p?.color||"#4a90a4"};
@@ -620,29 +659,29 @@ function editCat(c,parentId){
     h("button",{class:"btn plain",onclick:()=>dlg.close()},"やめる"));
 }
 /* カテゴリ(と内訳)を使っている明細を、サーバーから漏れなく集める */
-async function usedBy(c){
+async function usedBy(c,sc){
   const ids=[c.id,...kidsOf(c.id,true).map(k=>k.id)];
-  const got=await Promise.all(ids.map(id=>F.getDocsFromServer(F.query(col("transactions"),F.where("categoryId","==",id)))));
+  const got=await Promise.all(ids.map(id=>F.getDocsFromServer(F.query(col("transactions",sc),F.where("categoryId","==",id)))));
   return {ids, docs:got.flatMap(s=>s.docs)};
 }
 async function removeCat(c){
   if (busy) return;
   if (!navigator.onLine) return toast("カテゴリの削除は、ネットにつながっているときだけできます。");
-  busy=true; let u;
-  try { u=await usedBy(c); } catch(e){ fail(e); return; } finally { busy=false; }
-  const n=u.docs.filter(x=>!x.data().deleted).length, o=otherOf(c.kind).name, k=u.ids.length>1?"内訳も一緒に消えます。":"";
+  busy=true; let u; const sc=S.live, o=otherOf(c.kind).name, k=kidsOf(c.id,true).length?"内訳も一緒に消えます。":"";
+  try { u=await usedBy(c,sc); } catch(e){ fail(e); return; } finally { busy=false; }
+  const n=u.docs.filter(x=>!x.data().deleted).length;
   ask(n?`「${c.name}」は使われています`:`「${c.name}」を削除`,
     n?`${n}件の明細があります。削除すると、すべて「${o}」に移ります。${k}元には戻せません。`:`このカテゴリの明細はありません。${k}元には戻せません。`,
-    n?`「${o}」に移して削除`:"削除する",()=>dropCat(c),true);
+    n?`「${o}」に移して削除`:"削除する",()=>dropCat(c,sc),true);
 }
-async function dropCat(c){
+async function dropCat(c,sc){
   if (busy) return; busy=true;
   try {
-    const u=await usedBy(c), o=otherOf(c.kind);
-    if (!S.cats[o.id]) await F.setDoc(ref("categories",o.id),{name:o.name,icon:o.icon,color:o.color,kind:c.kind,parentId:null,order:999,hidden:false});
+    const o=otherOf(c.kind), missing=!S.cats[o.id], u=await usedBy(c,sc);
+    if (missing) await F.setDoc(ref("categories",o.id,sc),{name:o.name,icon:o.icon,color:o.color,kind:c.kind,parentId:null,order:999,hidden:false});
     /* 明細を全部移し終えてから、最後にカテゴリを消す */
     for (let i=0;i<u.docs.length;i+=400){ const b=F.writeBatch(db); u.docs.slice(i,i+400).forEach(x=>b.update(x.ref,{categoryId:o.id})); await b.commit(); }
-    const b=F.writeBatch(db); u.ids.forEach(id=>b.delete(ref("categories",id))); await b.commit();
+    const b=F.writeBatch(db); u.ids.forEach(id=>b.delete(ref("categories",id,sc))); await b.commit();
     toast(`「${c.name}」を削除しました`);
   } catch(e){ fail(e); } finally { busy=false; }
 }
@@ -729,23 +768,28 @@ function catRow(c){
 async function csv(){
   if (busy) return; busy=true;
   try{
-    const all=rows(await F.getDocs(col("transactions"))).filter(t=>!t.deleted).sort((a,b)=>a.date.localeCompare(b.date));
+    const sc=S.live, me=mine(), all=rows(await F.getDocs(col("transactions"))).filter(t=>!t.deleted).sort((a,b)=>a.date.localeCompare(b.date));
     const q=x=>{x=String(x??"");if(/^[=+\-@]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';};
-    const text="\ufeff"+[["日付","種類","金額","カテゴリ","支払った人","折半","精算","お店","メモ"],...all.map(t=>[t.date,t.type==="income"?"収入":"支出",t.amount,catInfo(t.categoryId,t.type).name,nameOf(t.payer),t.split?"する":"しない",status(t)||"",t.shop,t.memo])].map(r=>r.map(q).join(",")).join("\r\n");
-    const file=new File([text],`kakeibo-${today()}.csv`,{type:"text/csv"});
+    if (sc!==S.live) return;
+    const text="\ufeff"+(me?[["日付","種類","金額","カテゴリ","お店","メモ"],...all.map(t=>[t.date,t.type==="income"?"収入":"支出",t.amount,catInfo(t.categoryId,t.type).name,t.shop,t.memo])]:[["日付","種類","金額","カテゴリ","支払った人","折半","精算","お店","メモ"],...all.map(t=>[t.date,t.type==="income"?"収入":"支出",t.amount,catInfo(t.categoryId,t.type).name,nameOf(t.payer),t.split?"する":"しない",status(t)||"",t.shop,t.memo])]).map(r=>r.map(q).join(",")).join("\r\n");
+    const file=new File([text],`kakeibo-${me?"kojin":"kyodo"}-${today()}.csv`,{type:"text/csv"});
     const go=async()=>{dlg.close();
       if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]});}catch(e){if(e.name!=="AbortError")fail(e);}}
       else{const u=URL.createObjectURL(file);h("a",{href:u,download:file.name}).click();setTimeout(()=>URL.revokeObjectURL(u),30000);}};
-    sheet("バックアップの準備ができました",h("p",{},`${all.length}件の明細をCSVファイルにしました。「“ファイル”に保存」を選ぶとiPhoneに残せます。`),h("button",{class:"btn",onclick:go},"保存・共有する"));
+    sheet("バックアップの準備ができました",h("p",{},`${me?"個人":"共同"}の${all.length}件の明細をCSVファイルにしました。「“ファイル”に保存」を選ぶとiPhoneに残せます。`),h("button",{class:"btn",onclick:go},"保存・共有する"));
   }catch(e){fail(e);}finally{busy=false;}
 }
+function setStart(v){ try { localStorage.setItem("kakeibo-start",v); } catch { toast("この端末では設定を保存できませんでした"); } S.first=v; render(); }
 function viewSettings(){
-  return [h("h1",{},"設定"),h("h2",{},"メンバー"),
-    h("div",{class:"list"},pair().map(u=>h("button",{class:"item",onclick:()=>editName(u)},h("span",{class:"grow"},nameOf(u)+(u===S.uid?"(自分)":"")),h("span",{class:"sub"},"名前を変更")))),
-    h("h2",{},"カテゴリ"),h("div",{class:"block"},seg("種類",[["expense","支出"],["income","収入"]],catKind,v=>{catKind=v;render();})),
+  const me=mine(), no=me&&S.meDenied;
+  return [scopeTabs(),h("h1",{},"設定"),
+    !me&&[h("h2",{},"メンバー"),h("div",{class:"list"},pair().map(u=>h("button",{class:"item",onclick:()=>editName(u)},h("span",{class:"grow"},nameOf(u)+(u===S.uid?"(自分)":"")),h("span",{class:"sub"},"名前を変更"))))],
+    no?needRules():[
+    h("h2",{},me?"個人のカテゴリ":"共同のカテゴリ"),h("div",{class:"block"},seg("種類",[["expense","支出"],["income","収入"]],catKind,v=>{catKind=v;render();})),
     h("div",{class:"list"},tops(catKind).map(catRow)),
     h("button",{class:"btn ghost",onclick:()=>editCat(null,null)},"カテゴリを追加"),
-    h("h2",{},"データ"),h("button",{class:"btn ghost",onclick:csv},"全明細をCSVで保存"),
+    h("h2",{},me?"個人のデータ":"共同のデータ"),h("button",{class:"btn ghost",onclick:csv},"全明細をCSVで保存")],
+    h("h2",{},"アプリを開いたとき、最初に出すタブ"),h("div",{id:"start"},seg("最初に出すタブ",SCOPES,S.first||startScope(),setStart)),
     h("button",{class:"btn danger",onclick:()=>ask("ログアウト","次に使うときは、メールアドレスとパスワードが必要です。","ログアウト",()=>F.signOut(auth).catch(fail))},"ログアウト")];
 }
 
@@ -759,7 +803,7 @@ function viewLogin(){
 }
 function viewWelcome(){
   const i=h("input",{maxlength:12,autocomplete:"off"});
-  return [h("h1",{},"はじめまして"),h("form",{class:"card",onsubmit:e=>{e.preventDefault();const n=i.value.trim();if(!n)return;save(F.setDoc(ref("members",S.uid),{name:n}));}},
+  return [h("h1",{},"はじめまして"),h("form",{class:"card",onsubmit:e=>{e.preventDefault();const n=i.value.trim();if(!n)return;save(F.setDoc(ref("members",S.uid,"us"),{name:n}));}},
     h("label",{class:"f"},h("span",{},"家計簿に表示するあなたの名前"),i),h("button",{class:"btn"},"はじめる"))];
 }
 const viewDenied=()=>[h("h1",{},"データを開けません"),h("div",{class:"card"},"Firestoreのルールにこのアカウントが登録されていないようです。次のUIDが、ルールに正しく入っているか確認してください。",h("p",{style:"overflow-wrap:anywhere;user-select:all;-webkit-user-select:all"},h("b",{},S.uid))),h("button",{class:"btn",onclick:()=>location.reload()},"もう一度確認する"),h("button",{class:"btn plain",onclick:()=>F.signOut(auth)},"ログアウト")];
@@ -770,6 +814,8 @@ let shown="";
 function render(){
   if (S.drag) return; /* 並べ替え中は作り直さない */
   if (S.tab!=="list" || !S.uid) S.day=null;
+  const want=S.tab==="settle"?"us":S.scope;
+  if (want!==S.live) { S.live=want; if (S.uid && baseSubs.length) watchMonth(); }
   let key, v;
   if (!S.uid) [key,v]=["login",viewLogin];
   else if (S.denied) [key,v]=["denied",viewDenied];
@@ -797,10 +843,10 @@ function update(){
 const vv=window.visualViewport;
 function lift(){ const k=innerHeight-vv.height-vv.offsetTop; const st=document.documentElement.style; const on=k>100&&vv.scale<1.05; document.body.classList.toggle("kb",on); if(on) st.setProperty("--base",k+"px"); else st.removeProperty("--base"); }
 if (vv) { vv.addEventListener("resize",lift); vv.addEventListener("scroll",lift); }
-const bar=()=>{ $("#bar").hidden=navigator.onLine; $("#bar").textContent="圏外です。入力した内容は、つながったときに共有されます。"; };
+const bar=()=>{ $("#bar").hidden=navigator.onLine; $("#bar").textContent="圏外です。入力した内容は、つながったときに送られます。"; };
 addEventListener("online",bar); addEventListener("offline",bar); bar();
 F.onAuthStateChanged(auth,u=>{
-  stop(); Object.assign(S,{uid:u?.uid||null,members:{},cats:{},txs:[],sets:[],form:null,day:null,fcat:null,denied:false,membersReady:false,tab:"input"}); S.picked.clear(); seeded=false; memberKey=""; shown="";
+  stop(); Object.assign(S,{uid:u?.uid||null,members:{},catsBy:{me:{},us:{}},loaded:{me:false,us:false},meDenied:false,scope:startScope(),live:startScope(),txs:[],sets:[],form:null,day:null,fcat:null,denied:false,membersReady:false,tab:"input"}); S.picked.clear(); seeded={}; memberKey=""; shown="";
   if (u) { start(); setTimeout(sweep,5000); } render();
 });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(e=>console.warn(e));
