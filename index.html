@@ -273,7 +273,7 @@ const S = {uid:null, tab:"input", month:today().slice(0,7), members:{}, catsBy:{
 /* scope: 選んでいるタブ(me=個人, us=共同)。live: いま読み込んでいる方(精算の画面では必ず共同) */
 const SCOPES=[["me","個人"],["us","共同"]];
 const startScope=()=>{ try { return localStorage.getItem("kakeibo-start")==="me"?"me":"us"; } catch { return "us"; } };
-S.scope=S.live=startScope(); S.meDenied=false; S.loaded={me:false,us:false};
+S.scope=S.live=startScope(); S.meDenied=false; S.imports=[]; S.loaded={me:false,us:false};
 Object.defineProperty(S,"cats",{get:()=>S.catsBy[S.live]});
 const mine=()=>S.live==="me";
 try { if (localStorage.getItem("kakeibo-view")==="list") S.view="list"; } catch {}
@@ -356,7 +356,8 @@ function start(){
   stop();
   baseSubs = [
     F.onSnapshot(col("members","us"), s=>{ S.members=Object.fromEntries(rows(s).map(m=>[m.id,m])); S.membersReady ||= !s.metadata.fromCache || s.size>0; update(); }, onErr),
-    watchCats("us"), watchCats("me")
+    watchCats("us"), watchCats("me"),
+    F.onSnapshot(col("imports","me"), s=>{ S.imports=rows(s).sort((a,b)=>b.at-a.at); if (S.live==="me" && shown==="settings") update(); }, onErrMe)
   ];
   watchMonth();
 }
@@ -779,6 +780,149 @@ async function csv(){
     sheet("バックアップの準備ができました",h("p",{},`${me?"個人":"共同"}の${all.length}件の明細をCSVファイルにしました。「“ファイル”に保存」を選ぶとiPhoneに残せます。`),h("button",{class:"btn",onclick:go},"保存・共有する"));
   }catch(e){fail(e);}finally{busy=false;}
 }
+/* ---------- Zaimからの取り込み(個人) ----------
+   明細ごとに内容から決まるIDを付けるので、同じファイルを何度入れても増えない。 */
+const ZMAP={"payment|食費|食料品":"食費>食料品","payment|食費|晩ご飯":"食費>外食","payment|日用雑貨|その他":"日用品",
+"payment|交際費|その他":"交際費","payment|交際費|プレゼント":"交際費>プレゼント","payment|交際費|飲み会":"交際費","payment|交際費|ご祝儀・香典":"交際費>ご祝儀・香典",
+"payment|エンタメ|音楽":"エンタメ>音楽","payment|エンタメ|その他":"エンタメ","payment|エンタメ|ゲーム":"エンタメ>ゲーム","payment|エンタメ|レジャー":"エンタメ>レジャー",
+"payment|クルマ|ガソリン":"クルマ>ガソリン","payment|クルマ|駐車場":"クルマ>駐車場","payment|クルマ|その他":"クルマ","payment|クルマ|高速料金":"クルマ>高速料金","payment|クルマ|自動車税":"クルマ>自動車税","payment|クルマ|免許教習":"クルマ",
+"payment|交通|電車":"交通>電車・バス","payment|交通|タクシー":"交通","payment|交通|その他":"交通>電車・バス",
+"payment|住まい|家賃":"住まい>家賃","payment|住まい|その他":"住まい","payment|住まい|家具":"住まい>家具・家電","payment|住まい|家電":"住まい>家具・家電",
+"payment|水道・光熱|電気料金":"水道・光熱>電気","payment|水道・光熱|ガス料金":"水道・光熱>ガス","payment|水道・光熱|水道料金":"水道・光熱>水道",
+"payment|通信|携帯電話料金":"通信>スマホ","payment|通信|インターネット関連費":"通信>ネット",
+"payment|美容・衣服|洋服":"衣服・美容>洋服","payment|美容・衣服|美容院":"衣服・美容>美容院","payment|美容・衣服|アクセサリー・小物":"衣服・美容","payment|美容・衣服|クリーニング":"衣服・美容","payment|美容・衣服|その他":"衣服・美容",
+"payment|医療・保険|病院代":"医療・健康","payment|医療・保険|薬代":"医療・健康","payment|教育・教養|参考書":"教育・教養","payment|教育・教養|その他":"教育・教養>その他","payment|税金|その他":"その他",
+"payment|その他|その他":"投資>積み立て","payment|その他|その他(メモあり)":"その他","payment|メモに「ポケカ」|-":"エンタメ>カード","income|給与所得|-":"給与","income|賞与|-":"賞与","income|その他|-":"その他収入"};
+const ZLOOK={"クルマ":["car","#5b7f95"],"エンタメ":["ticket","#b0569c"],"教育・教養":["book","#7a6a4f"],"投資":["piggy","#2f8f6b"]};
+const same=(a,b)=>a.normalize("NFKC").trim()===b.normalize("NFKC").trim();
+const meTops=kind=>Object.values(S.catsBy.me).filter(c=>!c.parentId&&c.kind===kind&&(!c.hidden||isOther(c.id))).sort((a,b)=>a.order-b.order);
+const meKids=id=>Object.values(S.catsBy.me).filter(c=>c.parentId===id&&!c.hidden).sort((a,b)=>a.order-b.order);
+/* 個人の「交際・娯楽」は、取り込みのときに「交際費」へ名前を変える(すでに交際費があれば何もしない) */
+const zRename=()=>{ const T=meTops("expense"); return T.some(c=>same(c.name,"交際費")) ? null : T.find(c=>same(c.name,"交際・娯楽")); };
+const zn=c=>c.id===zRename()?.id ? "交際費" : c.name;
+/* 入れ先の名前を、今あるカテゴリのIDか「+新しい名前」に直す */
+function zResolve(spec,kind){
+  const [a,b]=spec.split(">").map(x=>x.trim()), T=meTops(kind);
+  const top=T.find(c=>same(zn(c),a));
+  if (!top) return "+"+(b?a+" > "+b:a);
+  if (!b) return top.id;
+  return meKids(top.id).find(c=>same(c.name,b))?.id || "+"+zn(top)+" > "+b;
+}
+function parseCsv(t){
+  const out=[]; let row=[], cell="", q=false;
+  for (let i=0;i<t.length;i++){ const c=t[i];
+    if (q) { if (c==='"') { if (t[i+1]==='"') { cell+='"'; i++; } else q=false; } else cell+=c; }
+    else if (c==='"') q=true;
+    else if (c===",") { row.push(cell); cell=""; }
+    else if (c==="\n") { row.push(cell.replace(/\r$/,"")); out.push(row); row=[]; cell=""; }
+    else cell+=c;
+  }
+  if (cell||row.length) { row.push(cell.replace(/\r$/,"")); out.push(row); }
+  return out;
+}
+/* 内容から同じIDを作る(FNV-1aを2本) */
+function zId(t){ let a=0x811c9dc5,b=0x1b873593; for(let i=0;i<t.length;i++){const c=t.charCodeAt(i);a=Math.imul(a^c,0x01000193);b=Math.imul(b^c,0x5bd1e995);b^=b>>>13;} return "z-"+(a>>>0).toString(36)+(b>>>0).toString(36); }
+function readZaim(buf){
+  let t; try { t=new TextDecoder("utf-8",{fatal:true}).decode(buf); } catch { t=new TextDecoder("shift_jis").decode(buf); }
+  const [H,...R]=parseCsv(t.replace(/^\ufeff/,"")); const ix=n=>(H||[]).indexOf(n);
+  if (["日付","方法","カテゴリ","カテゴリの内訳","収入","支出"].some(n=>ix(n)<0)) return null;
+  const v=(r,n)=>{const x=(r[ix(n)]||"").trim();return x==="-"?"":x;}, items=[], seen={}; let skip=0;
+  for (const r of R) { if (r.length<2) continue;
+    const m=v(r,"方法"), date=v(r,"日付").replace(/\//g,"-"), n=Number(v(r,m==="income"?"収入":"支出")), cat=v(r,"カテゴリ")||"その他", sub=v(r,"カテゴリの内訳");
+    if (!["payment","income"].includes(m) || !/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isInteger(n) || n<=0) { skip++; continue; }
+    const memo=[v(r,"品目"),v(r,"メモ")].filter(Boolean).join(" ").replace(/\s+/g," ").slice(0,200), shop=m==="payment"?v(r,"お店").slice(0,60):"";
+    const raw=[date,m,cat,sub,n,memo,shop].join("|"), k=seen[raw]=(seen[raw]||0)+1;
+    let key=m+"|"+cat+"|"+(sub||"-"); if (m==="payment"&&memo.includes("ポケカ")) key="payment|メモに「ポケカ」|-"; else if (key==="payment|その他|その他"&&memo) key+="(メモあり)";
+    items.push({id:zId(raw+"|"+k),key,kind:m==="income"?"income":"expense",date,n,memo,shop});
+  }
+  return {items,skip};
+}
+function zaimPanel(){
+  const file=h("input",{type:"file",accept:".csv,text/csv,text/comma-separated-values,text/plain",hidden:true,id:"zaimfile",onchange:async e=>{const f=e.target.files[0];e.target.value="";if(f) openZaim(f);}});
+  return [h("h2",{},"Zaimから取り込む"),file,h("button",{class:"btn ghost",onclick:()=>{ if(!navigator.onLine) return toast("取り込みは、ネットにつながっているときだけできます。"); file.click(); }},"ZaimのCSVファイルを選ぶ"),
+    S.imports.length>0&&h("div",{class:"list",id:"imports",style:"margin-top:12px"},S.imports.map(m=>{const d=new Date(m.at);return h("div",{class:"item"},h("span",{class:"grow"},h("span",{style:"display:block"},`Zaimから${m.count.toLocaleString("ja-JP")}件`),h("span",{class:"sub"},`${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日に取り込み`)),
+      h("button",{class:"mini undo","aria-label":"この取り込みを取り消す",onclick:()=>ask("この取り込みを取り消す",`取り込んだ${m.count.toLocaleString("ja-JP")}件を、すべて削除します。取り込んだ後に編集した明細も消えます。自分で入力した明細は消えません。`,"取り消す",()=>undoZaim(m),true)},svg("_x")));}))];
+}
+async function openZaim(file){
+  if (busy) return;
+  if (!S.loaded.me || !meTops("expense").length) return toast("カテゴリを読み込み中です。少し待ってからもう一度押してください。");
+  busy=true; toast("ファイルを確認しています…"); let z, have;
+  try { z=readZaim(await file.arrayBuffer()); if (z) have=rows(await F.getDocsFromServer(col("transactions","me"))); } catch(e){ fail(e); return; } finally { busy=false; }
+  if (!z) return toast("ZaimのCSVとして読めませんでした。ファイルを確認してください。");
+  const ids=new Set(have.map(t=>t.id)), fresh=z.items.filter(i=>!ids.has(i.id)), done=z.items.length-fresh.length;
+  if (!fresh.length) return toast(z.items.length?"このファイルの明細は、すべて取り込み済みです。":"取り込める明細がありませんでした。");
+  /* 手入力と同じ日・同じ金額のもの。1件につき1件だけ重複とみなす */
+  const pool={}; for (const t of have) if (!t.deleted && !t.id.startsWith("z-")) { const k=t.type+t.date+"|"+t.amount; pool[k]=(pool[k]||0)+1; }
+  const dup=fresh.filter(i=>{const k=i.kind+i.date+"|"+i.n; if(pool[k]>0){pool[k]--;return true;} return false;}), dupSet=new Set(dup);
+  const G={}; for (const i of fresh) { const g=G[i.key]??={key:i.key,kind:i.kind,n:0,sum:0}; g.n++; g.sum+=i.n; }
+  const groups=Object.values(G).sort((a,b)=>a.kind.localeCompare(b.kind)||a.key.split("|")[1].localeCompare(b.key.split("|")[1],"ja")||b.n-a.n);
+  for (const g of groups) { const [,c,sb]=g.key.split("|"); g.name=c+(sb!=="-"?" > "+sb:""); g.to=zResolve(ZMAP[g.key]||(sb==="-"||sb==="その他"?c:c+">"+sb),g.kind); }
+  const adds=k=>[...new Set(groups.filter(g=>g.kind===k&&g.to[0]==="+").map(g=>g.to))].sort();
+  const A={expense:adds("expense"),income:adds("income")};
+  let skipDup=true;
+  const pickList=()=>{const m=Object.fromEntries(groups.map(g=>[g.key,g.to]));return fresh.filter(i=>m[i.key]!=="-"&&!(skipDup&&dupSet.has(i)));};
+  const sum=h("div",{class:"card",style:"background:var(--bg);padding:12px 14px"}), go=h("button",{class:"btn",id:"zgo"});
+  const draw=()=>{ const L=pickList(), t=k=>L.filter(i=>i.kind===k).reduce((a,i)=>a+i.n,0), D=L.map(i=>i.date).sort();
+    const memo=L.filter(i=>i.memo).length;
+    sum.replaceChildren(...[h("b",{},`${L.length.toLocaleString("ja-JP")}件を個人に取り込みます`),h("div",{class:"sub"},L.length?`${D[0].replaceAll("-","/")}〜${D.at(-1).replaceAll("-","/")}`:""),h("div",{class:"sub num"},`支出 ${yen(t("expense"))}・収入 ${yen(t("income"))}・メモあり ${memo.toLocaleString("ja-JP")}件`),
+      zRename()&&h("div",{class:"sub"},"個人の「交際・娯楽」は「交際費」に名前を変えます"),
+      done>0&&h("div",{class:"sub"},`取り込み済みの${done.toLocaleString("ja-JP")}件は除きました`),z.skip>0&&h("div",{class:"sub"},`0円や振替などの${z.skip}件は除きました`)].filter(Boolean));
+    go.textContent=`${L.length.toLocaleString("ja-JP")}件を取り込む`; go.disabled=!L.length; };
+  const sel=g=>{ const o=(v,l)=>h("option",{value:v},l), s=h("select",{"aria-label":g.name+"の入れ先",onchange:e=>{g.to=e.target.value;draw();}},
+      h("optgroup",{label:"今あるカテゴリ"},meTops(g.kind).map(c=>[o(c.id,zn(c)),meKids(c.id).map(k=>o(k.id,zn(c)+" > "+k.name))])),
+      A[g.kind].length>0&&h("optgroup",{label:"新しく追加"},A[g.kind].map(x=>o(x,"【追加】"+x.slice(1)))),h("optgroup",{label:"そのほか"},o("-","取り込まない")));
+    s.value=g.to; return s; };
+  go.onclick=()=>runZaim(pickList(),groups,go);
+  draw();
+  sheet("Zaimから取り込む",sum,
+    dup.length>0&&h("label",{class:"row",style:"margin-bottom:12px"},h("input",{type:"checkbox",class:"check",checked:true,onchange:e=>{skipDup=e.target.checked;draw();}}),h("span",{},`手入力と同じ日・同じ金額の${dup.length}件は取り込まない`,h("span",{class:"sub",style:"display:block"},dup.slice(0,5).map(i=>`${i.date.slice(5).replace("-","/")} ${yen(i.n)}`).join("、")+(dup.length>5?" など":"")))),
+    h("div",{class:"sub"},"カテゴリの入れ先(変えられます)"),
+    h("div",{id:"zmap"},groups.map(g=>h("label",{class:"f",style:"margin:10px 0"},h("span",{},`${g.name}(${g.n}件・${yen(g.sum)})`),sel(g)))),
+    go,h("button",{class:"btn plain",onclick:()=>dlg.close()},"やめる"));
+  dlg.scrollTop=0;
+}
+async function runZaim(L,groups,btn){
+  if (busy||!L.length) return;
+  if (!navigator.onLine) return toast("取り込みは、ネットにつながっているときだけできます。");
+  busy=true; const uid=S.uid, stay=e=>e.preventDefault(); dlg.addEventListener("cancel",stay);
+  dlg.querySelectorAll("select,button,input").forEach(x=>x.disabled=true);
+  const R=(n,id)=>F.doc(db,`personal/${uid}/${n}/${id}`), C=n=>F.collection(db,`personal/${uid}/${n}`), rec=F.doc(C("imports")), used=new Set(L.map(i=>i.key));
+  let count=0;
+  try {
+    /* 1. 足りないカテゴリを作る */
+    const b=F.writeBatch(db), made=[], tops={}, map={};
+    const add=(name,kind,parent)=>{ const r=F.doc(C("categories")), look=ZLOOK[name]||["tag","#7d8a86"], sib=parent?meKids(parent.id):meTops(kind);
+      const c={name,kind,parentId:parent?.id||null,icon:parent?"":look[0],color:parent?.color||look[1],order:Math.max(-1,...sib.map(x=>x.order))+1+made.length,hidden:false}; b.set(r,c); made.push(r.id); return {...c,id:r.id}; };
+    for (const g of groups) { if (!used.has(g.key)) continue;
+      const k=g.kind+g.to;
+      if (g.to[0]!=="+") { map[g.key]=g.to; continue; }
+      if (!tops[k]) { const [x,y]=g.to.slice(1).split(" > "), tk=g.kind+"+"+x, top=meTops(g.kind).find(c=>same(zn(c),x))||tops[tk]||(tops[tk]=add(x,g.kind)); if (y) tops[k]=add(y,g.kind,top); else tops[k]=top; }
+      map[g.key]=tops[k].id;
+    }
+    const ren=zRename(); if (ren) b.update(R("categories",ren.id),{name:"交際費"});
+    const at=Date.now(); b.set(rec,{at,count:L.length,cats:made}); await b.commit();
+    /* 2. 明細を400件ずつ入れる */
+    for (let i=0;i<L.length;i+=400) { const w=F.writeBatch(db), P=L.slice(i,i+400);
+      P.forEach((t,j)=>w.set(R("transactions",t.id),{type:t.kind,amount:t.n,date:t.date,month:t.date.slice(0,7),categoryId:map[t.key],payer:uid,split:false,shop:t.shop,memo:t.memo,deleted:false,parts:{},created:at-L.length+i+j,createdBy:uid,updated:at,updatedBy:uid,imp:rec.id}));
+      btn.textContent=`取り込み中… ${Math.min(i+400,L.length).toLocaleString("ja-JP")} / ${L.length.toLocaleString("ja-JP")}件`;
+      await w.commit(); count+=P.length; }
+    toast(`Zaimから${count.toLocaleString("ja-JP")}件を取り込みました`);
+  } catch(e){ console.error(e); toast(`${count.toLocaleString("ja-JP")}件まで取り込みました。もう一度同じファイルを選ぶと、残りだけ取り込みます。`); if (count) F.updateDoc(rec,{count}).catch(()=>{}); }
+  finally { busy=false; dlg.removeEventListener("cancel",stay); dlg.close(); render(); }
+}
+async function undoZaim(m){
+  if (busy) return; if (!navigator.onLine) return toast("取り消しは、ネットにつながっているときだけできます。");
+  busy=true; toast("取り消しています…");
+  try {
+    const D=(await F.getDocsFromServer(F.query(col("transactions","me"),F.where("imp","==",m.id)))).docs;
+    for (let i=0;i<D.length;i+=400) { const b=F.writeBatch(db); D.slice(i,i+400).forEach(x=>b.delete(x.ref)); await b.commit(); }
+    /* 取り込みで作ったカテゴリは、使われていなければ片付ける */
+    const left=rows(await F.getDocsFromServer(col("transactions","me"))), use=new Set(left.map(t=>t.categoryId)), mk=new Set(m.cats||[]), b=F.writeBatch(db);
+    for (const id of mk) { const kids=Object.values(S.catsBy.me).filter(c=>c.parentId===id); if (S.catsBy.me[id] && !use.has(id) && kids.every(k=>mk.has(k.id)&&!use.has(k.id))) b.delete(ref("categories",id,"me")); }
+    b.delete(ref("imports",m.id,"me")); await b.commit();
+    toast(`${D.length.toLocaleString("ja-JP")}件の取り込みを取り消しました`);
+  } catch(e){ fail(e); } finally { busy=false; render(); }
+}
 function setStart(v){ try { localStorage.setItem("kakeibo-start",v); } catch { toast("この端末では設定を保存できませんでした"); } S.first=v; render(); }
 function viewSettings(){
   const me=mine(), no=me&&S.meDenied;
@@ -788,7 +932,8 @@ function viewSettings(){
     h("h2",{},me?"個人のカテゴリ":"共同のカテゴリ"),h("div",{class:"block"},seg("種類",[["expense","支出"],["income","収入"]],catKind,v=>{catKind=v;render();})),
     h("div",{class:"list"},tops(catKind).map(catRow)),
     h("button",{class:"btn ghost",onclick:()=>editCat(null,null)},"カテゴリを追加"),
-    h("h2",{},me?"個人のデータ":"共同のデータ"),h("button",{class:"btn ghost",onclick:csv},"全明細をCSVで保存")],
+    h("h2",{},me?"個人のデータ":"共同のデータ"),h("button",{class:"btn ghost",onclick:csv},"全明細をCSVで保存"),
+    me&&zaimPanel()],
     h("h2",{},"アプリを開いたとき、最初に出すタブ"),h("div",{id:"start"},seg("最初に出すタブ",SCOPES,S.first||startScope(),setStart)),
     h("button",{class:"btn danger",onclick:()=>ask("ログアウト","次に使うときは、メールアドレスとパスワードが必要です。","ログアウト",()=>F.signOut(auth).catch(fail))},"ログアウト")];
 }
@@ -846,7 +991,7 @@ if (vv) { vv.addEventListener("resize",lift); vv.addEventListener("scroll",lift)
 const bar=()=>{ $("#bar").hidden=navigator.onLine; $("#bar").textContent="圏外です。入力した内容は、つながったときに送られます。"; };
 addEventListener("online",bar); addEventListener("offline",bar); bar();
 F.onAuthStateChanged(auth,u=>{
-  stop(); Object.assign(S,{uid:u?.uid||null,members:{},catsBy:{me:{},us:{}},loaded:{me:false,us:false},meDenied:false,scope:startScope(),live:startScope(),txs:[],sets:[],form:null,day:null,fcat:null,denied:false,membersReady:false,tab:"input"}); S.picked.clear(); seeded={}; memberKey=""; shown="";
+  stop(); Object.assign(S,{uid:u?.uid||null,members:{},catsBy:{me:{},us:{}},loaded:{me:false,us:false},meDenied:false,imports:[],scope:startScope(),live:startScope(),txs:[],sets:[],form:null,day:null,fcat:null,denied:false,membersReady:false,tab:"input"}); S.picked.clear(); seeded={}; memberKey=""; shown="";
   if (u) { start(); setTimeout(sweep,5000); } render();
 });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(e=>console.warn(e));
