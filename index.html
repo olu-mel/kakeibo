@@ -101,7 +101,7 @@ svg{width:20px;height:20px;flex:none}
 .grip svg{display:block;margin:auto}
 .cat+.cat{border-top:1px solid var(--line)}.cat .kids .cat{border-top:1px solid var(--line)}
 .cat .item{gap:8px}.cat .item .ico{margin-right:4px}
-.compact .kids{display:none}.compact .item{min-height:46px;padding-block:1px}.compact .ico{width:30px;height:30px}
+.compact .kids,.compact .addkid{display:none}.compact .item{min-height:46px;padding-block:1px}.compact .ico{width:30px;height:30px}
 .drag{position:relative;z-index:3;background:var(--card);box-shadow:0 6px 20px #0004;border-radius:10px;opacity:.96}
 /* 「記録する」はメニューのすぐ上に固定。キーボードが出ている間は隠す */
 :root{--base:calc(env(safe-area-inset-bottom) + 58px)}
@@ -145,6 +145,8 @@ body.form:not(.kb) #toast{bottom:calc(var(--base) + 66px)}
 .bar{gap:10px}.bar>svg{color:var(--sub);width:18px;height:18px}
 .crumb{display:flex;align-items:center;gap:2px;min-height:44px;color:var(--main);font-weight:600;margin:0 0 4px -6px}
 .head{flex-wrap:wrap;margin:2px 0 10px;min-height:44px}.head h1{margin:0}.head .sw{color:var(--ink);font-size:14px;margin-left:auto}
+.fold{display:flex;align-items:center;gap:8px;text-align:left;min-height:46px}.fold>svg{color:var(--sub);width:18px;height:18px;transition:transform .15s}.fold[aria-expanded=true]>svg{transform:rotate(180deg)}
+.cat .kids{background:color-mix(in srgb,var(--bg) 55%,var(--card))}.cat .kids .cat:first-child{border-top:1px solid var(--line)}.addkid{border-top:1px solid var(--line);background:color-mix(in srgb,var(--bg) 55%,var(--card));font-size:15px}
 .empty{text-align:center;color:var(--sub);padding:32px 12px}
 .child{padding-left:34px}
 .err{color:var(--out);font-size:14px}
@@ -828,18 +830,37 @@ const HALF={income:"half-in",expense:"half-out"};
 const monthEnd=m=>{ const [y,k]=m.split("-").map(Number); return m+"-"+pad(new Date(y,k,0).getDate()); };
 /* この月に受け取った額(払った側ならマイナス) */
 const netMe=()=>S.sets.filter(x=>!x.cancelled).reduce((a,x)=>a+(x.to===S.uid?x.amount:x.from===S.uid?-x.amount:0),0);
-/* 入れ先: 設定で選んだもの → 「折半」という名前のもの → なければ null(追加するときに作る) */
-function halfCat(kind){
-  const C=S.catsBy.me, c=C[S.conf[kind]];
-  if (c && c.kind===kind && !(c.hidden&&!isOther(c.id))) return c;
-  return C[HALF[kind]] || tops(kind,false,C).find(x=>same(x.name,"折半")) || null;
+/* 入れ先: 設定で選んだカテゴリ。まだ選んでいない、または消した場合は null */
+function halfCat(kind){ const c=S.catsBy.me[S.conf[kind]]; return c && c.kind===kind && !(c.hidden&&!isOther(c.id)) ? c : null; }
+const HALFS=[["income","受け取ったとき(収入)のカテゴリ"],["expense","返したとき(支出)のカテゴリ"]];
+/* 設定を保存する。"+" は「折半」を新しく作る */
+function saveHalf(x){
+  const b=F.writeBatch(db), C=S.catsBy.me, put={...x};
+  for (const [k] of HALFS) if (put[k]==="+") { const T=tops(k,true,C), id=C[HALF[k]]?F.doc(col("categories","me")).id:HALF[k], c={name:"折半",icon:"swap",color:"#3e6378",kind:k,parentId:null,order:T.length?Math.max(...T.map(t=>t.order))+1:0,hidden:false};
+    b.set(ref("categories",id,"me"),c); S.catsBy.me={...S.catsBy.me,[id]:{...c,id}}; put[k]=id; }
+  b.set(ref("settings","settle","me"),put,{merge:true}); S.conf={...S.conf,...put}; save(b.commit());
+}
+function halfSelect(k,val,id,fn){
+  const C=S.catsBy.me, o=(v,n)=>h("option",{value:v},n), T=tops(k,false,C);
+  const x=h("select",{id,onchange:e=>fn(e.target.value)},o("","選んでください"),!T.some(c=>same(c.name,"折半"))&&o("+","「折半」を新しく作る"),T.map(c=>[o(c.id,c.name),kidsOf(c.id,false,C).map(y=>o(y.id,c.name+" > "+y.name))]));
+  x.value=val||""; if (x.selectedIndex<0) x.value=""; return x;
+}
+/* 追加する前に、必要なカテゴリを選んでもらう */
+function setupHalf(kind,next){
+  const v={income:halfCat("income")?.id||"",expense:halfCat("expense")?.id||"",memo:S.conf.memo??"{月}の精算"};
+  const err=h("p",{class:"err",role:"alert",style:"margin:-6px 0 10px"}), order=kind==="income"?HALFS:[...HALFS].reverse();
+  sheet("精算を個人に追加するときの設定",h("form",{novalidate:true,onsubmit:e=>{ e.preventDefault();
+      if (!v[kind]) { err.textContent=`今回は${kind==="income"?"受け取った":"返した"}側なので、こちらを選んでください。`; return; }
+      saveHalf({income:v.income||null,expense:v.expense||null,memo:v.memo.trim()}); dlg.close(); render(); next(); }},
+    order.map(([k,l])=>[h("label",{class:"f"},h("span",{},l+(k===kind?"":"(後からでも選べます)")),halfSelect(k,v[k],"hs-"+k,x=>{v[k]=x;err.textContent="";})),k===kind&&err]),
+    memoField("hs-memo",v.memo,x=>v.memo=x),h("button",{class:"btn"},"保存して進む")),h("button",{class:"btn plain",onclick:()=>dlg.close()},"やめる"));
 }
 /* メモ: {月} は「12月」、{年} は「2026年」に置き換える。空にすればメモなし */
 const halfMemo=(m,tpl=S.conf.memo??"{月}の精算")=>tpl.replace(/[{｛]\s*月\s*[}｝]/g,+m.slice(5)+"月").replace(/[{｛]\s*年\s*[}｝]/g,+m.slice(0,4)+"年").trim().slice(0,200);
-const halfName=kind=>{ const c=halfCat(kind), p=c?.parentId&&S.catsBy.me[c.parentId]; return !c?"折半(新しく作ります)":p?p.name+" > "+c.name:c.name; };
+const halfName=kind=>{ const c=halfCat(kind), p=c?.parentId&&S.catsBy.me[c.parentId]; return !c?"":p?p.name+" > "+c.name:c.name; };
 function putHalf(net,old){
-  const month=S.month, kind=net>0?"income":"expense", b=F.writeBatch(db); let c=halfCat(kind);
-  if (!c) { const T=tops(kind,true,S.catsBy.me); c={id:HALF[kind]}; b.set(ref("categories",c.id,"me"),{name:"折半",icon:"swap",color:"#3e6378",kind,parentId:null,order:T.length?Math.max(...T.map(x=>x.order))+1:0,hidden:false}); }
+  const month=S.month, kind=net>0?"income":"expense", b=F.writeBatch(db), c=halfCat(kind);
+  if (!c) return setupHalf(kind,()=>putHalf(net,old));
   const o=ref("transactions","settle-"+month,"me"), now={type:kind,amount:Math.abs(net),smNet:net,updated:Date.now(),updatedBy:S.uid};
   if (old) b.update(o,old.type===kind?now:{...now,categoryId:c.id});
   else b.set(o,{...now,sm:month,date:monthEnd(month),month,categoryId:c.id,payer:S.uid,split:false,memo:halfMemo(month),shop:"",deleted:false,parts:{},created:Date.now(),createdBy:S.uid});
@@ -849,9 +870,12 @@ function dropHalf(t){ save(F.deleteDoc(ref("transactions",t.id,"me"))); toast("�
 function toMeBox(done){
   if (S.meDenied) return null;
   const net=netMe(), t=S.toMe[0], word=n=>(n>0?"収入 ":"支出 ")+yen(Math.abs(n));
-  if (!t) return !done||!net ? null : h("button",{class:"btn",id:"tome",onclick:()=>{ const kind=net>0?"income":"expense", d=monthEnd(S.month);
-    sheet("個人の家計簿に追加",h("div",{class:"lines"},[["種類",net>0?"収入(受け取った分)":"支出(返した分)"],["金額",yen(Math.abs(net))],["日付",+d.slice(0,4)+"年"+dayLabel(d)],["カテゴリ",halfName(kind)],["メモ",halfMemo(S.month)||"なし"]].map(([a,x])=>h("div",{class:"row between"},h("span",{class:"sub"},a),h("span",{},x)))),
-      h("p",{class:"sub",style:"margin:10px 0 0"},"カテゴリとメモは「設定」の個人タブで変えられます。"),h("button",{class:"btn",onclick:()=>{dlg.close(); if(netMe()!==net) return toast("精算の内容が変わりました。もう一度確かめてください。"); putHalf(net);}},"追加する"),h("button",{class:"btn plain",onclick:()=>dlg.close()},"やめる")); }},"個人の家計簿に追加");
+  if (!t) { if (!done||!net) return null;
+    const kind=net>0?"income":"expense", confirm=()=>{ const d=monthEnd(S.month);
+      sheet("個人の家計簿に追加",h("div",{class:"lines"},[["種類",net>0?"収入(受け取った分)":"支出(返した分)"],["金額",yen(Math.abs(net))],["日付",+d.slice(0,4)+"年"+dayLabel(d)],["カテゴリ",halfName(kind)],["メモ",halfMemo(S.month)||"なし"]].map(([a,x])=>h("div",{class:"row between"},h("span",{class:"sub"},a),h("span",{},x)))),
+        h("p",{class:"sub",style:"margin:10px 0 0"},"カテゴリとメモは「設定」の個人タブで変えられます。"),h("button",{class:"btn",onclick:()=>{dlg.close(); if(netMe()!==net) return toast("精算の内容が変わりました。もう一度確かめてください。"); putHalf(net);}},"追加する"),h("button",{class:"btn plain",onclick:()=>dlg.close()},"やめる")); };
+    return halfCat(kind) ? h("button",{class:"btn",id:"tome",onclick:confirm},"個人の家計簿に追加")
+      : h("div",{id:"tomeset",style:"margin-top:12px"},h("div",{},"個人の家計簿に追加できます。"),h("div",{class:"sub"},"先に、入れるカテゴリを選んでください。"),h("button",{class:"btn",onclick:()=>setupHalf(kind,confirm)},"追加の設定をする")); }
   const off=(l)=>h("button",{class:"btn plain",style:"margin-top:0",onclick:()=>ask("個人の家計簿から消す",`個人に追加した ${(t.type==="income"?"収入 ":"支出 ")+yen(t.amount)} を消します。共同の精算はそのままです。`,"消す",()=>dropHalf(t),true)},l);
   const box=(...x)=>h("div",{id:"tomebox",style:"margin-top:12px;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--main) 25%,var(--line))"},...x);
   if (t.smNet===net && done) return box(h("div",{class:"row between"},h("span",{},"個人に追加済み"),h("b",{class:"num"},(t.type==="income"?"収入 ":"支出 ")+yen(t.amount))),off("追加を取り消す"));
@@ -940,6 +964,7 @@ function editCat(c,parentId){
   sheet(isNew?(p?`「${p.name}」の内訳を追加`:"カテゴリを追加"):"カテゴリを編集",
     h("form",{onsubmit:e=>{e.preventDefault();const name=n.value.trim();if(!name){n.focus();return;}
       const d={name,icon:chosen,color:co.value};
+      if (isNew&&parentId) openCats.add(S.live+":"+parentId);
       save(isNew?F.setDoc(F.doc(col("categories")),{...d,kind:p?.kind||catKind,parentId:parentId||null,order:sib.length?Math.max(...sib.map(x=>x.order))+1:0,hidden:false}):F.updateDoc(ref("categories",c.id),d));dlg.close();}},
       h("label",{class:"f"},h("span",{},"名前"),n),h("div",{class:"block"},h("span",{class:"lab"},"アイコン"),ic),
       !p&&h("label",{class:"f"},h("span",{},"色"),co),h("button",{class:"btn"},"保存")),
@@ -1044,13 +1069,17 @@ function catMenu(c,at){
   menu.style.left=Math.max(8,Math.min(q.right-W,innerWidth-W-8))+"px";
   menu.style.top=(q.bottom+H<=floor ? q.bottom : Math.max(8,q.top-H))+"px";
 }
+/* 小カテゴリを開いている大カテゴリ。個人と共同で別々に覚え、いくつでも開いておける */
+const openCats=new Set();
 function catRow(c){
+  const key=S.live+":"+c.id, open=!c.parentId&&openCats.has(key), kids=c.parentId?[]:kidsOf(c.id);
   return h("div",{class:"cat","data-cat":c.id},
     h("div",{class:"item"+(c.parentId?" child":"")},
       h("button",{class:"grip","aria-label":c.name+"を並べ替える(上下キーでも移動)",onpointerdown:e=>startDrag(e,c),onkeydown:e=>{const n={ArrowUp:-1,ArrowDown:1}[e.key];if(n){e.preventDefault();moveCat(c,n);}}},svg("_menu")),
-      icon(c), h("button",{class:"grow",style:"text-align:left;min-height:42px",onclick:()=>editCat(c,c.parentId)},c.name),
+      c.parentId?[icon(c),h("button",{class:"grow",style:"text-align:left;min-height:42px",onclick:()=>editCat(c,c.parentId)},c.name)]
+        :h("button",{class:"grow fold","aria-expanded":String(open),onclick:()=>{ open?openCats.delete(key):openCats.add(key); render(); app.querySelector(`[data-cat="${c.id}"] .fold`)?.focus({preventScroll:true}); }},icon(c),h("span",{class:"grow"},c.name),kids.length>0&&h("span",{class:"sub"},kids.length+"件"),svg("_down")),
       h("button",{class:"mini","aria-label":c.name+"のメニュー",onclick:e=>catMenu(c,e.currentTarget)},svg("_more"))),
-    !c.parentId&&h("div",{class:"kids"},kidsOf(c.id).map(catRow)));
+    open&&[h("div",{class:"kids"},kids.map(catRow)),h("button",{class:"lnk addkid",onclick:()=>editCat(null,c.id)},svg("_plus"),"内訳を追加")]);
 }
 async function csv(){
   if (busy) return; busy=true;
@@ -1123,12 +1152,12 @@ async function applyBulk(L,to,name,sc){
   } catch(e){ dlg.close(); fail(e); } finally { busy=false; render(); }
 }
 
-function halfMemoField(){
-  const ex=h("div",{class:"sub",id:"half-ex",style:"margin-top:6px"}), show=()=>{ ex.textContent="例: "+(halfMemo(today().slice(0,7),i.value)||"メモなし"); };
-  const put=()=>{ if (i.value!==(S.conf.memo??"{月}の精算")) save(F.setDoc(ref("settings","settle","me"),{memo:i.value.trim()},{merge:true})); };
-  const i=h("input",{id:"half-memo",placeholder:"例: {月}の精算",value:S.conf.memo??"{月}の精算",maxlength:60,autocomplete:"off",enterkeyhint:"done",oninput:show,onchange:put});
+/* メモの欄。onput は打つたび、onsave は書き終えたとき */
+function memoField(id,val,onput,onsave){
+  const ex=h("div",{class:"sub",id:id+"-ex",style:"margin-top:6px"}), show=()=>{ ex.textContent="例: "+(halfMemo(today().slice(0,7),i.value)||"メモなし"); onput?.(i.value); }, put=()=>onsave?.(i.value.trim());
+  const i=h("input",{id,placeholder:"例: {月}の精算",value:val,maxlength:60,autocomplete:"off",enterkeyhint:"done",oninput:show,onchange:put,onkeydown:e=>{ if(e.key==="Enter"){e.preventDefault();i.blur();} }});
   const add=h("button",{type:"button",class:"lnk",style:"width:auto;min-height:40px;padding:0 4px",onmousedown:e=>e.preventDefault(),onclick:()=>{ const a=i.selectionStart??i.value.length; i.setRangeText("{月}",a,i.selectionEnd??a,"end"); show(); put(); }},svg("_plus"),"月を入れる");
-  show(); return h("form",{onsubmit:e=>{e.preventDefault();i.blur();}},h("label",{class:"f",style:"margin-bottom:0"},h("span",{},"メモ"),i),h("div",{class:"row between"},ex,add));
+  show(); return h("div",{},h("label",{class:"f",style:"margin-bottom:0"},h("span",{},"メモ"),i),h("div",{class:"row between"},ex,add));
 }
 function setStart(v){ try { localStorage.setItem("kakeibo-start",v); } catch { toast("この端末では設定を保存できませんでした"); } S.first=v; render(); }
 function viewSettings(){
@@ -1140,9 +1169,8 @@ function viewSettings(){
     h("div",{class:"list"},tops(catKind).map(catRow)),
     h("button",{class:"btn ghost",onclick:()=>editCat(null,null)},"カテゴリを追加"),
     h("button",{class:"btn ghost",onclick:openBulk},"明細をまとめて変える"),
-    me&&[h("h2",{},"精算を個人に追加するときの設定"),h("div",{class:"card",id:"halfset"},[["income","受け取ったとき(収入)"],["expense","返したとき(支出)"]].map(([k,l])=>{
-      const o=(c,n)=>h("option",{value:c},n), x=h("select",{id:"half-"+k,onchange:e=>save(F.setDoc(ref("settings","settle","me"),{[k]:e.target.value||null},{merge:true}))},o("","自動(折半)"),tops(k).map(c=>[o(c.id,c.name),kidsOf(c.id).map(y=>o(y.id,c.name+" > "+y.name))]));
-      x.value=S.cats[S.conf[k]]?S.conf[k]:""; return h("label",{class:"f"},h("span",{},l+"のカテゴリ"),x); }),halfMemoField())],
+    me&&[h("h2",{},"精算を個人に追加するときの設定"),h("div",{class:"card",id:"halfset"},HALFS.map(([k,l])=>h("label",{class:"f"},h("span",{},l),halfSelect(k,halfCat(k)?.id,"half-"+k,x=>{ saveHalf({[k]:x||null}); render(); }))),
+      memoField("half-memo",S.conf.memo??"{月}の精算",null,x=>{ if (x!==(S.conf.memo??"{月}の精算")) saveHalf({memo:x}); }))],
     h("h2",{},me?"個人のデータ":"共同のデータ"),h("button",{class:"btn ghost",onclick:csv},"全明細をCSVで保存")],
     h("h2",{},"アプリを開いたとき、最初に出すタブ"),h("div",{id:"start"},seg("最初に出すタブ",SCOPES,S.first||startScope(),setStart)),
     h("button",{class:"btn danger",onclick:()=>ask("ログアウト","次に使うときは、メールアドレスとパスワードが必要です。","ログアウト",()=>F.signOut(auth).catch(fail))},"ログアウト")];
