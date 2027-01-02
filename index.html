@@ -361,8 +361,9 @@ function monthNav(){
 const OTHER = {expense:"etc", income:"iother"};
 const isOther = id => Object.values(OTHER).includes(id);
 const otherOf = kind => S.cats[OTHER[kind]] || {id:OTHER[kind],name:"その他",icon:kind==="income"?"coins":"package",color:kind==="income"?"#17697f":"#7d8a86"};
-const kidsOf = (pid,all) => Object.values(S.cats).filter(c=>(c.parentId||null)===pid && (all||!c.hidden||isOther(c.id))).sort((a,b)=>a.order-b.order||a.id.localeCompare(b.id));
-const tops = (kind,all) => kidsOf(null,all).filter(c=>c.kind===kind);
+/* C を渡すと、そのカテゴリ一式(個人か共同)から探す。省くと表示中の方 */
+const kidsOf = (pid,all,C=S.cats) => Object.values(C).filter(c=>(c.parentId||null)===pid && (all||!c.hidden||isOther(c.id))).sort((a,b)=>a.order-b.order||a.id.localeCompare(b.id));
+const tops = (kind,all,C=S.cats) => kidsOf(null,all,C).filter(c=>c.kind===kind);
 function catInfo(id,type){
   const c=S.cats[id]; if(!c) return otherOf(type);
   const p=c.parentId && S.cats[c.parentId];
@@ -437,7 +438,7 @@ const needRules=()=>h("div",{class:"card",id:"needrules"},h("b",{},"個人用の
   h("button",{class:"btn ghost",type:"button",onclick:()=>location.reload()},"もう一度確認する"));
 
 /* ---------- 入力 ---------- */
-const blank = keep => ({id:null,type:"expense",amount:"",date:today(),cat:null,payer:S.uid,split:true,memo:"",...keep});
+const blank = keep => ({id:null,type:"expense",amount:"",date:today(),cat:null,payer:S.uid,split:true,memo:"",both:false,usCat:null,usSplit:true,usPicked:false,...keep});
 let drawCats = null;
 function viewInput(){
   const f = S.form ||= blank(), me=mine();
@@ -445,14 +446,21 @@ function viewInput(){
   if (!f.id && f.cat && !S.cats[f.cat]) f.cat=null;
   const redraw = ()=>render(true);
   const locked = ()=>isSettled(S.txs.find(t=>t.id===f.id)||{});
-  const catBox = h("div");
+  const catBox=h("div",{id:"catbox"}), usBox=h("div",{id:"usbox"}), both=()=>me&&f.both&&!f.pairErr;
+  const picker=(box,C,val,set)=>{
+    const cur=C[val], top=cur?.parentId||val;
+    const list=tops(f.type,false,C); if (cur && !list.some(c=>c.id===top) && C[top]) list.push(C[top]);
+    const subs=top?kidsOf(top,false,C):[]; if (cur?.parentId && !subs.includes(cur)) subs.push(cur);
+    box.replaceChildren(h("div",{class:"cats"},list.map(c=>h("button",{type:"button","aria-pressed":String(c.id===top),onclick:()=>set(c.id)},icon(c),c.name))),
+      subs.length ? h("div",{class:"chips"},subs.map(c=>h("button",{type:"button","aria-pressed":String(c.id===val),onclick:()=>set(c.id===val?top:c.id)},glyph(c.icon),c.name))) : "");
+  };
+  /* 共同のカテゴリを自分で選ぶまでは、個人と同じ名前のものを先に選んでおく */
+  const match=()=>{ const U=S.catsBy.us, a=S.cats[f.cat]; if (!a) return null; const pa=a.parentId&&S.cats[a.parentId], T=tops(f.type,false,U), t=T.find(c=>same(c.name,(pa||a).name)); return !t?null:!pa?t.id:kidsOf(t.id,false,U).find(c=>same(c.name,a.name))?.id||t.id; };
   drawCats = ()=>{
-    const cur=S.cats[f.cat], top=cur?.parentId||f.cat;
-    const list=tops(f.type); if (cur && !list.some(c=>c.id===top) && S.cats[top]) list.push(S.cats[top]);
-    const subs=top?kidsOf(top):[]; if (cur?.parentId && !subs.includes(cur)) subs.push(cur);
-    const pick=id=>{f.cat=id;drawCats();};
-    catBox.replaceChildren(h("div",{class:"cats"},list.map(c=>h("button",{type:"button","aria-pressed":String(c.id===top),onclick:()=>pick(c.id)},icon(c),c.name))),
-      subs.length ? h("div",{class:"chips"},subs.map(c=>h("button",{type:"button","aria-pressed":String(c.id===f.cat),onclick:()=>pick(c.id===f.cat?top:c.id)},glyph(c.icon),c.name))) : "");
+    picker(catBox,S.cats,f.cat,id=>{f.cat=id;drawCats();});
+    if (!both()) return;
+    if (!f.usPicked) f.usCat=match(); else if (!S.catsBy.us[f.usCat]) f.usCat=null;
+    picker(usBox,S.catsBy.us,f.usCat,id=>{f.usCat=id;f.usPicked=true;drawCats();});
   };
   drawCats();
   const amount=h("input",{class:"amount num",inputmode:"numeric",placeholder:"0",value:f.amount,"aria-label":"金額(円)",autocomplete:"off",oninput:e=>f.amount=e.target.value});
@@ -464,13 +472,30 @@ function viewInput(){
     const n=parseYen(f.amount);
     if (!(n>0)) { toast("金額を1円以上の数字で入れてください"); amount.focus(); return; }
     if (!f.date) { toast("日付を選んでください"); return; }
-    if (!S.cats[f.cat]) { toast("カテゴリを選んでください"); return; }
+    if (!S.cats[f.cat]) { toast(both()?"個人のカテゴリを選んでください":"カテゴリを選んでください"); return; }
+    if (both() && !S.catsBy.us[f.usCat]) { toast("共同のカテゴリを選んでください"); usBox.scrollIntoView({block:"center"}); return; }
     const d={type:f.type,amount:n,date:f.date,month:f.date.slice(0,7),categoryId:f.cat,payer:me?S.uid:f.payer,split:!me&&f.type==="expense"&&f.split,shop:"",memo:f.memo.trim(),updatedBy:S.uid,updated:Date.now()};
     const back=()=>{ if (S.fcat && !inCat(d,S.fcat)) S.fcat=null; if (!okMemo(d)) S.fmemo=""; if (!okPrice(d)) S.fmin=S.fmax=null; leave(f.back?d.date:null); };
-    if (f.id) { save(F.updateDoc(ref("transactions",f.id),d)); back(); toast("変更しました"); return; }
-    else { save(F.setDoc(F.doc(col("transactions")),{...d,deleted:false,parts:{},created:Date.now(),createdBy:S.uid}));
-      if (f.back) { back(); toast(`${me?"個人":"共同"}に ${yen(n)} を記録しました`); return; }
-      S.form=blank({type:f.type,date:f.date,payer:f.payer}); toast(`${me?"個人":"共同"}に ${yen(n)} を記録しました`); }
+    /* 両方に記録した明細は、個人と共同で同じIDを使って結び付ける */
+    const us={...d,categoryId:f.usCat,split:f.type==="expense"&&f.usSplit,both:S.uid}, fresh={deleted:false,parts:{},created:Date.now(),createdBy:S.uid};
+    const common={type:d.type,amount:n,date:d.date,month:d.month,memo:d.memo,shop:"",updatedBy:S.uid,updated:d.updated};
+    if (f.id) {
+      const other=me?"us":"me", o=ref("transactions",f.id,other);
+      const finish=()=>{
+        save(F.updateDoc(ref("transactions",f.id),me&&!f.pairErr?{...d,both:both()}:d));
+        if (me && both()) { if (f.pair) { const {payer,...rest}=us; save(F.updateDoc(o,rest)); } else save(F.setDoc(o,{...us,...fresh})); }
+        else if (me && f.pair) { save(F.updateDoc(o,{deleted:true,updatedBy:S.uid,updated:Date.now()})); setTimeout(()=>purge(o),1500); }
+        else if (!me && f.pair) save(F.updateDoc(o,f.pair.type===d.type?common:{...common,categoryId:OTHER[d.type]}));
+        back(); toast(f.pair||both()?"個人と共同の両方を変更しました":"変更しました");
+      };
+      if (me && f.pair && !both() && !f.pairErr) ask("共同の方を削除します","「共同にも記録する」をオフにしたので、共同の明細は削除されます。個人の明細は残ります。","変更を保存",finish,true); else finish();
+      return;
+    }
+    const nref=F.doc(col("transactions")), two=both(), msg=`${two?"個人と共同":me?"個人":"共同"}に ${yen(n)} を記録しました`;
+    if (two) { const b=F.writeBatch(db); b.set(nref,{...d,...fresh,both:true}); b.set(ref("transactions",nref.id,"us"),{...us,...fresh}); save(b.commit()); }
+    else save(F.setDoc(nref,{...d,...fresh}));
+    if (f.back) { back(); toast(msg); return; }
+    S.form=blank({type:f.type,date:f.date,payer:f.payer}); toast(msg);
     render(true); scrollTo(0,0);
   };
   return [
@@ -478,10 +503,16 @@ function viewInput(){
     h("h1",{},f.id?`明細を編集(${me?"個人":"共同"})`:f.back?dayLabel(f.back)+"に追加":"入力"),
     h("form",{onsubmit:submit,novalidate:true},
       h("div",{class:"card"},
-        h("div",{class:"block"},seg("種類",[["expense","支出"],["income","収入"]],f.type,v=>{if(f.type!==v){f.type=v;f.cat=null;redraw();}})),
+        h("div",{class:"block"},seg("種類",[["expense","支出"],["income","収入"]],f.type,v=>{if(f.type!==v){f.type=v;f.cat=null;f.usCat=null;f.usPicked=false;redraw();}})),
         h("div",{class:"f block"},amount),
         inp("date","日付","date")),
-      h("div",{class:"card"},h("span",{class:"lab"},"カテゴリ"),catBox),
+      h("div",{class:"card"},h("span",{class:"lab"},both()?"個人のカテゴリ":"カテゴリ"),catBox),
+      me&&(f.pairErr?h("p",{class:"sub",style:"margin:0 4px 12px"},"共同の明細を読み込めなかったので、今回は個人の方だけ変わります。"):h("div",{class:"card",id:"both"},
+        h("button",{type:"button",class:"sw",style:"width:100%;justify-content:space-between;font-size:16px;color:var(--ink)",role:"switch","aria-checked":String(!!f.both),disabled:!!f.pair?.settled,onclick:()=>{f.both=!f.both;redraw();}},"共同にも記録する",h("i",{"aria-hidden":"true"})),
+        f.pair?.settled&&h("p",{class:"sub",style:"margin:4px 0 0"},"共同の方は精算済みなので、オフにできません。"),
+        f.both&&[h("span",{class:"lab",style:"margin-top:10px"},"共同のカテゴリ"),usBox,
+          f.type==="expense"&&h("div",{style:"margin-top:14px"},h("span",{class:"lab"},"折半"),seg("共同の折半",[[true,"する"],[false,"しない"]],f.usSplit,v=>{f.usSplit=v;redraw();}))])),
+      !me&&f.pair&&h("p",{class:"sub",style:"margin:0 4px 12px"},"個人にも記録した明細です。金額、日付、メモを変えると、個人の方も一緒に変わります。"),
       h("div",{class:"card"},
         !me&&h("div",{class:"block"},h("span",{class:"lab"},f.type==="expense"?"支払った人":"受け取った人"),seg("支払った人",people,f.payer,v=>{f.payer=v;redraw();})),
         !me&&f.type==="expense"&&h("div",{class:"block"},h("span",{class:"lab"},"折半"),seg("折半",[[true,"する"],[false,"しない"]],f.split,v=>{f.split=v;redraw();})),
@@ -492,11 +523,18 @@ function viewInput(){
       f.id&&locked()&&h("p",{class:"sub",style:"text-align:center"},"精算済みのため削除できません。削除するには、先にお金を受け取った側が、「分析」の共同にある精算の記録から取り消してください。"),
       f.id&&!locked()&&h("button",{class:"btn danger",type:"button",onclick:()=>{
         if (locked()) { toast("相手が精算したため、削除できません"); redraw(); return; }
-        const doc=ref("transactions",f.id); /* 途中でタブを替えても同じ明細を指すように、先に決めておく */
-        save(F.updateDoc(doc,{deleted:true,updatedBy:S.uid,updated:Date.now()}));
-        leave(f.back);
-        const timer=setTimeout(()=>purge(doc),6000);
-        toast("削除しました","元に戻す",()=>{clearTimeout(timer);save(F.updateDoc(doc,{deleted:false,updated:Date.now()}));});
+        /* 途中でタブを替えても同じ明細を指すように、先に決めておく */
+        const own=ref("transactions",f.id), o=ref("transactions",f.id,me?"us":"me"), day=f.back;
+        const drop=(list,msg)=>{
+          const mark=x=>list.forEach(d=>save(F.updateDoc(d,{deleted:x,updatedBy:S.uid,updated:Date.now()})));
+          mark(true); leave(day);
+          const timer=setTimeout(()=>list.forEach(purge),6000);
+          toast(msg,"元に戻す",()=>{clearTimeout(timer);mark(false);});
+        };
+        if (!f.pair) return drop([own],"削除しました");
+        const here=me?"個人":"共同", b=(l,fn,c="btn ghost")=>h("button",{class:c,onclick:()=>{dlg.close();fn();}},l);
+        sheet("どちらを削除しますか?",h("p",{},f.pair.settled?"共同の方は精算済みなので、個人の方だけ削除できます。":"個人と共同の両方に記録した明細です。"),
+          !f.pair.settled&&b("両方から削除",()=>drop([own,o],"個人と共同の両方から削除しました")),b(here+"だけ削除",()=>drop([own],here+"から削除しました")),h("button",{class:"btn plain",onclick:()=>dlg.close()},"やめる"));
       }},"この明細を削除"))];
 }
 /* ---------- お気に入り(入力画面の一番下) ---------- */
@@ -507,10 +545,10 @@ const favCat=v=>S.cats[v.categoryId]?v.categoryId:OTHER[v.type];
 /* 毎月の日付(31=月末)。その月にない日は月末にする */
 const dayName=d=>d===31?"毎月末":"毎月"+d+"日";
 const favDate=d=>{ const t=today(), [y,m]=t.split("-").map(Number); return t.slice(0,8)+pad(Math.min(d,new Date(y,m,0).getDate())); };
-const favSub=v=>[v.amount?(v.type==="income"?"+":"")+yen(v.amount):"金額は毎回", v.day&&dayName(v.day)].filter(Boolean).join("・");
+const favSub=v=>[v.amount?(v.type==="income"?"+":"")+yen(v.amount):"金額は毎回", v.day&&dayName(v.day), v.both&&"共同にも"].filter(Boolean).join("・");
 function useFav(v){
   const f=S.form, typed=parseYen(f.amount)>0?f.amount:"";
-  S.form=blank({type:v.type,amount:v.amount?String(v.amount):typed,date:v.day&&!f.back?favDate(v.day):f.date,back:f.back,cat:favCat(v),payer:S.members[v.payer]?v.payer:S.uid,split:v.split!==false,memo:v.memo||"",fav:v.id});
+  S.form=blank({type:v.type,amount:v.amount?String(v.amount):typed,date:v.day&&!f.back?favDate(v.day):f.date,back:f.back,cat:favCat(v),payer:S.members[v.payer]?v.payer:S.uid,split:v.split!==false,memo:v.memo||"",fav:v.id,...(mine()&&v.both?{both:true,usCat:v.usCat,usSplit:v.usSplit!==false,usPicked:true}:{})});
   render(true); scrollTo(0,0);
   if (!S.form.amount) app.querySelector(".amount")?.focus();
 }
@@ -519,7 +557,7 @@ function favBox(f){
   drawFavs=()=>{
     const L=S.favBy[S.live], on=favShown(), more=S.favMore, P=L.length>=5&&!more?L.slice(0,4):L;
     const reg=h("button",{class:"lnk",type:"button",id:"favadd",onclick:()=>{ if(!S.cats[f.cat]) return toast("先にカテゴリを選んでください");
-      const n=parseYen(f.amount); editFav(null,{day:null,from:+f.date.slice(8)||1,type:f.type,amount:n>0?n:null,categoryId:f.cat,payer:mine()?S.uid:f.payer,split:!mine()&&f.type==="expense"&&f.split,memo:f.memo.trim(),name:(f.memo.trim()||S.cats[f.cat].name).slice(0,20)}); }},svg("star"),"この内容をお気に入りに登録");
+      const n=parseYen(f.amount); editFav(null,{day:null,from:+f.date.slice(8)||1,type:f.type,amount:n>0?n:null,categoryId:f.cat,payer:mine()?S.uid:f.payer,split:!mine()&&f.type==="expense"&&f.split,memo:f.memo.trim(),both:mine()&&!!f.both,usCat:f.usCat||null,usSplit:f.usSplit,name:(f.memo.trim()||S.cats[f.cat].name).slice(0,20)}); }},svg("star"),"この内容をお気に入りに登録");
     if (f.id) return box.replaceChildren(reg);
     box.replaceChildren(h("div",{class:"row between favtop"},h("b",{},"お気に入り ",h("span",{class:"sub",style:"font-weight:400"},L.length+"件")),
         h("button",{type:"button",class:"sw",role:"switch","aria-checked":String(on),"aria-label":"お気に入りを表示",onclick:()=>{ try{localStorage.setItem(favKey(),on?"off":"on");}catch{} drawFavs(); }},on?"表示":"非表示",h("i",{"aria-hidden":"true"}))),
@@ -534,13 +572,14 @@ function favBox(f){
 function editFav(old,d){
   const sc=S.live, me=mine(), v={...d}; let fixed=!!v.amount, amt=v.amount?String(v.amount):"";
   const save1=e=>{ e.preventDefault(); const name=v.name.trim(), n=parseYen(amt);
-    if (!name) return toast2("名前を入れてください"); if (fixed && !(n>0)) return toast2("金額を1円以上の数字で入れてください");
-    const x={type:v.type,name,amount:fixed?n:null,categoryId:v.categoryId,payer:v.payer,split:!!v.split,memo:v.memo.trim(),shop:"",day:v.day||null}, L=S.favBy[sc];
+    if (!name) return toast2("名前を入れてください"); if (fixed && !(n>0)) return toast2("金額を1円以上の数字で入れてください"); if (me && v.both && !S.catsBy.us[v.usCat]) return toast2("共同のカテゴリを選んでください");
+    const x={type:v.type,name,amount:fixed?n:null,categoryId:v.categoryId,payer:v.payer,split:!!v.split,memo:v.memo.trim(),shop:"",day:v.day||null,...(me?{both:!!v.both,usCat:v.both?v.usCat:null,usSplit:v.usSplit!==false}:{})}, L=S.favBy[sc];
     save(old?F.updateDoc(ref("favorites",old.id,sc),x):F.setDoc(F.doc(col("favorites",sc)),{...x,order:L.length?Math.max(...L.map(k=>k.order))+1:0,by:S.uid}));
     if (!old) { try{localStorage.setItem("kakeibo-fav-"+sc,"on");}catch{} }
     old?manageLater():dlg.close(); toast(old?"変更しました":`「${name}」をお気に入りに登録しました`); };
   const err=h("p",{class:"err",role:"alert",style:"margin:0 0 8px"}), toast2=m=>{err.textContent=m;};
   const txt=(k,l,m)=>h("label",{class:"f"},h("span",{},l),h("input",{value:v[k],maxlength:m,autocomplete:"off",id:"fv-"+k,oninput:e=>{v[k]=e.target.value;err.textContent="";}}));
+  const usSel=()=>{ const U=S.catsBy.us, o=(c,l)=>h("option",{value:c.id},l), s=h("select",{id:"fv-us",onchange:e=>{v.usCat=e.target.value;err.textContent="";}},h("option",{value:""},"選んでください"),tops(v.type,false,U).map(c=>[o(c,c.name),kidsOf(c.id,false,U).map(k=>o(k,c.name+" > "+k.name))])); s.value=U[v.usCat]?v.usCat:""; v.usCat=s.value||null; return s; };
   const daySel=()=>{ const s=h("select",{id:"fv-day","aria-label":"毎月の日付",onchange:e=>v.day=+e.target.value},Array.from({length:31},(_,i)=>h("option",{value:i+1},dayName(i+1)))); s.value=v.day; return s; };
   const draw=()=>{ const T=tops(v.type), o=(c,l)=>h("option",{value:c.id},l), s=h("select",{id:"fv-cat",onchange:e=>v.categoryId=e.target.value},T.map(c=>[o(c,c.name),kidsOf(c.id).map(k=>o(k,c.name+" > "+k.name))])); s.value=favCat(v); v.categoryId=s.value;
     const y=dlg.scrollTop;
@@ -551,6 +590,8 @@ function editFav(old,d){
       h("label",{class:"f"},h("span",{},"カテゴリ"),s),txt("memo","メモ",200),
       !me&&h("div",{class:"block"},h("span",{class:"lab"},v.type==="expense"?"支払った人":"受け取った人"),seg("支払った人",pair().map(u=>[u,nameOf(u)]),v.payer,x=>{v.payer=x;draw();})),
       !me&&v.type==="expense"&&h("div",{class:"block"},h("span",{class:"lab"},"折半"),seg("折半",[[true,"する"],[false,"しない"]],!!v.split,x=>{v.split=x;draw();})),
+      me&&h("div",{class:"block"},h("button",{type:"button",class:"sw",id:"fv-both",style:"width:100%;justify-content:space-between;font-size:16px;color:var(--ink)",role:"switch","aria-checked":String(!!v.both),onclick:()=>{v.both=!v.both;draw();}},"共同にも記録する",h("i",{"aria-hidden":"true"})),
+        v.both&&[h("label",{class:"f",style:"margin-top:8px"},h("span",{},"共同のカテゴリ"),usSel()),v.type==="expense"&&[h("span",{class:"lab"},"折半"),seg("共同の折半",[[true,"する"],[false,"しない"]],v.usSplit!==false,x=>{v.usSplit=x;draw();})]]),
       err,h("button",{class:"btn"},old?"保存":"登録")),
       old&&h("button",{class:"btn danger",onclick:()=>ask(`「${old.name}」をお気に入りから削除`,"これまでに入力した明細は消えません。","削除する",()=>{save(F.deleteDoc(ref("favorites",old.id,sc)));toast("お気に入りから削除しました");},true)},"お気に入りから削除"),
       h("button",{class:"btn plain",onclick:()=>old?manageFavs():dlg.close()},old?"戻る":"やめる")); dlg.scrollTop=y; };
@@ -572,7 +613,25 @@ function leave(day){
   if (day && day.slice(0,7)!==S.month) { S.month=day.slice(0,7); S.picked.clear(); watchMonth(); }
   render(); scrollTo(0,from?y:S.search&&!day?S.search.y:0);
 }
-const edit = t => { S.form={back:S.day,from:S.tab==="settle"?"settle":null,y:scrollY,id:t.id,type:t.type,amount:String(t.amount),date:t.date,cat:S.cats[t.categoryId]?t.categoryId:OTHER[t.type],payer:t.payer,split:t.type==="expense"?!!t.split:true,memo:t.memo||""}; S.tab="input"; S.day=null; render(true); scrollTo(0,0); };
+/* 両方に記録した明細なら、もう片方も読み込んでから開く */
+async function pairOf(t){
+  const other=mine()?(t.both&&"us"):(t.both===S.uid&&!S.meDenied&&"me"); if (!other) return {};
+  const o=ref("transactions",t.id,other);
+  try {
+    const x=await Promise.race([F.getDoc(o),new Promise((_,no)=>setTimeout(()=>no(new Error("timeout")),2500))]).catch(()=>F.getDocFromCache(o));
+    if (!x.exists() || x.data().deleted) return {};
+    const d=join(x.data()); return {pair:{type:d.type,categoryId:d.categoryId,split:!!d.split,settled:isSettled(d)}};
+  } catch(e){ console.warn(e); return {pairErr:true}; }
+}
+let opening=false;
+async function edit(t){
+  if (opening) return;
+  const at=[S.live,S.tab].join(), form={back:S.day,from:S.tab==="settle"?"settle":null,y:scrollY,id:t.id,type:t.type,amount:String(t.amount),date:t.date,cat:S.cats[t.categoryId]?t.categoryId:OTHER[t.type],payer:t.payer,split:t.type==="expense"?!!t.split:true,memo:t.memo||""};
+  if (t.both) { opening=true; try { Object.assign(form,await pairOf(t)); } finally { opening=false; } if ([S.live,S.tab].join()!==at) return; }
+  const q=mine()&&form.pair;
+  S.form={both:!!q,usCat:q?q.categoryId:null,usSplit:q?q.split:true,usPicked:!!q,...form};
+  S.tab="input"; S.day=null; render(true); scrollTo(0,0);
+}
 
 /* ---------- 完全な削除 ----------
    「元に戻す」が押されなかった明細をデータベースから消す。
@@ -597,7 +656,7 @@ addEventListener("online",()=>setTimeout(sweep,5000));
 
 /* ---------- 一覧 ---------- */
 function status(t){
-  if (mine()) return null;
+  if (mine()) return t.both?"共同にも":null;
   const base=pair()[0]; if (!base || t.type!=="expense") return null;
   const has=Object.keys(t.parts||{}).length>0, r=remain(t,base);
   if (has) return r===0 ? "精算済み" : "差額あり";
